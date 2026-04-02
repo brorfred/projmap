@@ -1,12 +1,14 @@
-from __future__ import print_function
-
 import tomllib
+from importlib.metadata import PackageNotFoundError, version
 
 from . import config
 from .cartomap import Projmap
 from .cartomap import Projmap as Map
 
-__version__ = "2.0.0"
+try:
+    __version__ = version("projmap")
+except PackageNotFoundError:
+    __version__ = "unknown"
 
 """A wrapper for the mpl_toolkit Basemap class
 
@@ -15,7 +17,7 @@ often used in a project. These project regions are defined in
 config files where both parameters for the Basemap class and
 for helper functions are defined.
 
-The package is oriented towards oceanography but can of courese
+The package is oriented towards oceanography but can of course
 be used in other areas as well.
 
 
