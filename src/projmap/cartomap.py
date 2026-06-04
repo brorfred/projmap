@@ -14,10 +14,21 @@ import numpy as np
 
 from projmap import config
 from projmap.config import settings
+from projmap.patch import _fixed_rings_to_multi_polygon
+
+ccrs.Projection._rings_to_multi_polygon = _fixed_rings_to_multi_polygon
 
 
 class Projmap(object):
-    def __init__(self, region="default", latarr=None, lonarr=None, clf=True, **proj_kw):
+    def __init__(
+        self,
+        region="default",
+        latarr=None,
+        lonarr=None,
+        clf=True,
+        fig_kw={},
+        **proj_kw,
+    ):
         """Initialize a Projmap instance for the given region.
 
         Parameters
@@ -38,6 +49,7 @@ class Projmap(object):
         """
         config.change_env(region)
         self.region = region
+        self.fig_kw = fig_kw
         self.proj_kw = proj_kw
 
         self.lonarr = lonarr
@@ -137,9 +149,12 @@ class Projmap(object):
         **proj_kw : dict
             Currently unused; reserved for future use.
         """
-        self.fig = plt.gcf()
+        if hasattr(self, "fig"):
+            plt.close(self.fig)  # avoid figure accumulation
+        self.fig = plt.figure(**self.fig_kw)
         axes_kw = self._add_projection_to_dict(axes_kw)
-        self.ax = plt.axes(**axes_kw)
+        self.ax = self.fig.add_axes([0, 0, 1, 1], **axes_kw)
+        # self.ax = plt.axes(**axes_kw)
         self.set_extent()
         self.fig.canvas.draw()
 
@@ -210,7 +225,7 @@ class Projmap(object):
         landkeys = ["facecolor", "edgecolor", "linewidth", "scale", "zorder"]
         for lkey, skey in zip(landkeys, stylekeys):
             kwargs[lkey] = kwargs.get(lkey, self.style.get(skey, None))
-        ax = self._get_or_create_axis(**kwargs)
+            ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
 
         if self.style["landresolution"] in [
             "c",
@@ -274,7 +289,7 @@ class Projmap(object):
         borders=True,
         rivers=False,
         states=False,
-        **proj_kw,
+        **kwargs,
     ):
         """Draw a complete base map with land, borders, and optional features.
 
@@ -294,9 +309,10 @@ class Projmap(object):
             Additional keyword arguments forwarded to ``add_land`` and
             ``_get_or_create_axis``.
         """
-        ax = self._get_or_create_axis(**proj_kw)
-        self.add_land(**proj_kw)
-        self.add_locations(**proj_kw)
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
+        self.set_style(**kwargs)
+        self.add_land()
+        self.add_locations()
         if borders:
             ax.add_feature(
                 cartopy.feature.BORDERS, linewidth=linewidth, edgecolor="0.8"
@@ -368,6 +384,7 @@ class Projmap(object):
             gridspec_kw = {}
         if fig_kw is None:
             fig_kw = {}
+        figsize = fig_kw.pop("figsize", None)
         plt.clf()
         fig_kw["num"] = fig_kw.get("num", plt.gcf().number)
         subplot_kw = self._add_projection_to_dict(subplot_kw)
@@ -381,6 +398,8 @@ class Projmap(object):
             gridspec_kw=gridspec_kw,
             **fig_kw,
         )
+        if figsize is not None:
+            self.fig.set_size_inches(figsize)
         for ax in self.fig.axes:
             ax.set_extent([self.lon1, self.lon2, self.lat1, self.lat2], self.llproj)
         return self.fig, self.axes
@@ -740,7 +759,7 @@ class Projmap(object):
         **kwargs : dict
             Additional keyword arguments passed to ``ax.plot``.
         """
-        ax = self._get_or_create_axis(**kwargs)
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         kwargs["transform"] = kwargs.get("transform", ccrs.Geodetic())
         kwargs["c"] = kwargs.get("c", "0.5")
         latlist = []
@@ -782,7 +801,7 @@ class Projmap(object):
         **kwargs : dict
             Additional keyword arguments forwarded to ``_get_or_create_axis``.
         """
-        ax = self._get_or_create_axis(**kwargs)
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         if tile_source is None:
             tile_source = cimgt.OSM(cache=True)
         ax.add_image(tile_source, zoom)
@@ -803,7 +822,7 @@ class Projmap(object):
         **kwargs : dict
             Additional keyword arguments passed to ``ax.plot``.
         """
-        ax = self._get_or_create_axis(**kwargs)
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         kwargs["transform"] = kwargs.get("transform", ccrs.Geodetic())
         kwargs["c"] = kwargs.get("c", "0.5")
         ax.plot(lons, lats, **kwargs)

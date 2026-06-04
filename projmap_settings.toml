@@ -187,6 +187,7 @@ merid = [0,]
 paral = [5,]
 #coast_resolution = "50m"
 [satl.style]
+    dynaconf_merge = {enabled=true}
     landresolution = "50m"
 rivers = true
 
