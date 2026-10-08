@@ -40,6 +40,11 @@ Maps are defined by *regions* stored in TOML configuration files. Projmap search
 3. `./projmap_settings.toml` (current directory)
 4. Path in the environment variable `PROJMAP_SETTINGS_FILE_FOR_DYNACONF`
 
+Later files override earlier ones. Only these paths are read: the directory
+of the running script is not searched. Asking for a region that none of the
+files define (e.g. `projmap.Map("nosuchregion")`) raises a `ValueError` listing
+the available regions. It no longer falls back to `[default]` silently.
+
 Each region is a top-level TOML table with projection parameters and optional styling:
 
 ```toml
