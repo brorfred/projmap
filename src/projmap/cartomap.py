@@ -52,6 +52,7 @@ class Projmap(object):
             All extra keys are set as instance attributes.
         """
         config.change_env(region)
+        config.check_once(region, stacklevel=3)
         self.region = region
         self.fig_kw = fig_kw
         self.proj_kw = proj_kw
@@ -76,7 +77,7 @@ class Projmap(object):
             self.lon0 = self.lon1 + (self.lon2 - self.lon1) / 2
         # A partial style, from the region or the caller, extends the defaults.
         self.style = {
-            **settings.from_env("default").get("style", {}),
+            **config.default_style(),
             **settings.get("style", {}),
             **proj_kw.get("style", {}),
         }

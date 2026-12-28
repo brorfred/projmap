@@ -5,18 +5,18 @@ These *regions* are defined in ``projmap_settings.toml`` files, see
 ``projmap.config`` for where they are searched for.
 
 >>> import projmap
->>> projmap.init()  # create a skeleton settings file
+>>> projmap.init()  # create a settings file to change
 >>> projmap.show_regions()  # list all available regions
 >>> mp = projmap.Map("nwa")
 >>> mp.nice()  # land, ocean and borders
 """
 
-import tomllib
 from importlib.metadata import PackageNotFoundError, version
 
 from . import config
 from .cartomap import Projmap
 from .cartomap import Projmap as Map
+from .config import check_settings
 
 try:
     __version__ = version("projmap")
@@ -39,79 +39,17 @@ def _load_toml_regions():
         Lower-case region name -> (name, settings dict, list of source Paths).
     """
     regions = {}
-    for cfg_file in config.settings_files:
-        if cfg_file.name == ".secrets.toml" or not cfg_file.exists():
-            continue
-        with open(cfg_file, "rb") as f:
-            data = tomllib.load(f)
-        for name, values in data.items():
-            if not isinstance(values, dict):
-                continue
+    for path, tables in config.read_settings_files():
+        for name, values in tables.items():
             _, old, files = regions.get(name.lower(), (name, {}, []))
-            regions[name.lower()] = (name, {**old, **values}, [*files, cfg_file])
+            regions[name.lower()] = (name, {**old, **values}, [*files, path])
     return regions
 
 
-_SKELETON_SETTINGS = """\
-[default]
-description = "Global Robinson projection"
-projection = "robinson"
-lon1 = -180
-lon2 = 179
-lat1 = -80
-lat2 = 80
-lat0 = 0
-lon0 = 0
-merid = []
-paral = []
-fontsize = "small"
-[default.style]
-    landedge = "0.4"
-    landface = "0.6"
-    landwidth = 0.2
-    landresolution = "50m"
-    rivercolor = "dodgerblue"
-    statecolor = "olivedrab"
-    oceancolor = "0.8"
-
-[nwa]
-description = "North West Atlantic"
-projection = "lcc"
-lon1 = -95
-lon2 = -50
-lat1 = 10
-lat2 = 50
-lat0 = 44
-lon0 = -68
-merid = [-90, -80, -70, -60]
-paral = [20, 30, 40, 50, 60]
-
-[korea]
-description = "Korean Peninsula and surrounding waters"
-projection = "lcc"
-lon1 = 118
-lon2 = 130
-lat1 = 28
-lat2 = 41
-lat0 = 30
-lon0 = 124
-merid = [120, 125, 130]
-paral = [30, 35, 40]
-
-[antarctic]
-description = "Antarctic region"
-projection = "south_stereo"
-lon1 = -180
-lon2 = 180
-lat1 = -90
-lat2 = -40
-merid = []
-paral = []
-"""
-
-
 def init(path="projmap_settings.toml", overwrite=False):
-    """Create a skeleton projmap_settings.toml in the current directory.
+    """Create a commented projmap_settings.toml in the current directory.
+
+    The file is a copy of the built-in settings, for you to change.
 
     Parameters
     ----------
@@ -126,14 +64,14 @@ def init(path="projmap_settings.toml", overwrite=False):
     if target.exists() and not overwrite:
         print(f"{target} already exists. Use overwrite=True to replace it.")
         return
-    target.write_text(_SKELETON_SETTINGS)
+    target.write_text(config.TEMPLATE.read_text())
     print(f"Created {target.resolve()}")
 
 
 def show_regions():
     """Print all available regions and their descriptions.
 
-    Settings files are searched in this order:
+    The built-in regions come first, followed by those in these files:
 
     1. ``/etc/projmap/projmap_settings.toml``
     2. ``~/.config/projmap/projmap_settings.toml``

@@ -46,6 +46,7 @@ def _isolate(monkeypatch):
     def no_download(self, url):
         raise RuntimeError(f"test tried to download {url}")
 
+    monkeypatch.setattr("projmap.config._checked", set())
     monkeypatch.setattr(cartopy.io.Downloader, "_urlopen", no_download)
     plt.close("all")
     yield

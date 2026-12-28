@@ -13,7 +13,7 @@ pip install projmap
 ```python
 import projmap
 
-mp = projmap.Map("westcoast")
+mp = projmap.Map("nwa")
 mp.nice()
 ```
 
@@ -23,13 +23,13 @@ mp.nice()
 
 ### Getting started with a settings file
 
-Run this once in your project directory to create a skeleton `projmap_settings.toml`:
+Projmap has a few built-in regions (`default`, `nwa`, `korea` and `antarctic`) and works without a settings file. To define your own, run this once in your project directory:
 
 ```python
 projmap.init()
 ```
 
-This creates a `projmap_settings.toml` with the `default`, `nwa`, `korea`, and `antarctic` regions as a starting point. To overwrite an existing file, pass `overwrite=True`.
+This creates a commented `projmap_settings.toml`, a copy of the built-in settings, as a starting point. To overwrite an existing file, pass `overwrite=True`.
 
 ### Settings file format
 
@@ -40,7 +40,7 @@ Maps are defined by *regions* stored in TOML configuration files. Projmap search
 3. `./projmap_settings.toml` (current directory)
 4. Path in the environment variable `PROJMAP_SETTINGS_FILE_FOR_DYNACONF`
 
-Later files override earlier ones. Only these paths are read: the directory
+Later files override earlier ones, and all of them override the built-in settings. Only these paths are read: the directory
 of the running script is not searched. Asking for a region that none of the
 files define (e.g. `projmap.Map("nosuchregion")`) raises a `ValueError` listing
 the available regions. It no longer falls back to `[default]` silently.
@@ -70,6 +70,23 @@ landresolution = "10m"  # Natural Earth resolution: 10m, 50m, 110m
 projmap.show_regions()       # list all available regions across all settings files
 projmap.show_region("nwa")   # show all settings for a specific region
 ```
+
+### Finding misspelt settings
+
+A misspelt setting has no effect, so `Map()` warns about settings of its region that projmap does not use. To check all regions at once:
+
+```python
+projmap.check_settings()
+```
+
+If a script of yours reads its own settings from the file, list them in `extra_keys`, for one region or in `[default]` for all:
+
+```toml
+[default]
+extra_keys = ["cruise_id"]
+```
+
+### Overriding a region
 
 Projection parameters can also be passed directly to the constructor to override or extend a region:
 
@@ -212,7 +229,8 @@ They are drawn automatically by `mp.nice()` / `mp.add_locations()`.
 | `set_style(landface, landedge, ...)` | Override map style |
 | `set_extent(**kw)` | Set geographic extent |
 | `set_circle_boundary()` | Circular boundary (polar projections) |
-| `init(path, overwrite)` | Create a skeleton `projmap_settings.toml` in the current directory |
+| `check_settings(region)` | List settings that projmap does not use |
+| `init(path, overwrite)` | Create a commented `projmap_settings.toml` in the current directory |
 | `show_regions()` | List all available regions |
 | `show_region(region)` | Print all settings for a specific region |
 

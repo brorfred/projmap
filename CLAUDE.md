@@ -38,9 +38,12 @@ uv build --out-dir /some/temp/dir      # don't fill dist/ with test builds
 
 ```
 src/projmap/
-  __init__.py       # public API: Map, init(), show_regions(), show_region()
+  __init__.py       # public API: Map, init(), show_regions(), show_region(),
+                    # check_settings()
   cartomap.py       # Projmap (alias Map): the map class
-  config.py         # Dynaconf loader, available_regions(), change_env()
+  config.py         # Dynaconf loader, available_regions(), change_env(),
+                    # check_settings(), KNOWN_KEYS
+  settings_template.toml   # built-in settings, copied by projmap.init()
   patch.py          # replaces cartopy's Projection._rings_to_multi_polygon
   basemap.py, map_region.py, map_regions.cfg, data/   # old Basemap version:
                     # not imported, not in the wheel; don't extend
@@ -58,7 +61,8 @@ paths, regions or default styles in module code.
 
 ### Files
 
-Read in this order; a later file wins and missing files are skipped:
+The package's `settings_template.toml` is loaded first and gives the defaults.
+It is followed by these files; a later file wins and missing files are skipped:
 
 1. `/etc/projmap/projmap_settings.toml` (+ `.secrets.toml`)
 2. `~/.config/projmap/projmap_settings.toml` (+ `.secrets.toml`)
@@ -72,6 +76,10 @@ Read in this order; a later file wins and missing files are skipped:
   file.
 - The list of files is fixed when projmap is imported ("current directory" is
   the one at import). Their contents are read again for every `Map`.
+- The template is the lowest-priority file, with the same rules as the others.
+  Every key in it must be one projmap uses. Keep it free of `landzorder`.
+- `config.settings_files` does not include the template. Read the files with
+  `config.read_settings_files()`, which does.
 - `PROJMAP_<KEY>` environment variables override single keys in all files.
 
 ### Regions
@@ -83,8 +91,8 @@ Read in this order; a later file wins and missing files are skipped:
   region file by file, so `[default]` in a project file would replace a region
   from `~/.config`. `config._restore_region_settings` corrects it.
 - `[region.style]` *extends* `[default.style]`; it does not replace it. The
-  merge is done in `Projmap.__init__`, not with Dynaconf's `merge_enabled`,
-  which would also join lists.
+  merge is done in `Projmap.__init__` with `config.default_style()`, not with
+  Dynaconf's `merge_enabled`, which would also join lists.
 - An unknown region raises `ValueError` listing the available ones. Never fall
   back to `[default]` silently.
 - Precedence for a map: `[default]` < region < environment variable < keyword
@@ -102,28 +110,25 @@ Read in this order; a later file wins and missing files are skipped:
 - Never print `.secrets.toml` values. `show_region()` skips those files.
 - `show_regions()` and `show_region()` must show the values in effect, so keep
   them consistent with the loading order above.
+- `check_settings()` warns about keys projmap does not use; `Map()` runs it once
+  per region and process. Keys that a user's own scripts read go in
+  `extra_keys`, not in `KNOWN_KEYS`.
 - **When you add or rename a key**, update together: the code that reads it,
-  `_SKELETON_SETTINGS` in `__init__.py` (what `projmap.init()` writes),
-  `README.md`, `CHANGELOG.md`, and `tests/data/projmap_settings.toml` if a test
-  needs it. Check the user's regions in `projmap_settings.toml` as well.
+  `KNOWN_KEYS` (or `KNOWN_STYLE_KEYS`, `KNOWN_LOCATION_KEYS`) in `config.py`,
+  `settings_template.toml`, `README.md`, `CHANGELOG.md`, and
+  `tests/data/projmap_settings.toml` if a test needs it. Check the user's
+  regions in `projmap_settings.toml` as well.
 
-Keys read by `Map`: `projection`, `lon0`, `lon1`, `lon2`, `lat0`, `lat1`,
-`lat2`, `fontsize`, `locations` and `style` (`landface`, `landedge`,
-`landwidth`, `landresolution`, `landzorder`, `oceancolor`, `rivercolor`,
-`statecolor`); `description` is shown by `show_regions()`. Some regions also
-have keys from the Basemap version that are **ignored**: `merid`, `paral`,
-`merid_offset`, `lonlabels`, `resolution`, `coast_resolution`, `rivers`,
-`scale_lon`, `scale_lat`, `scale_dst`, and `landresolution` outside `style`.
+The keys in use are `KNOWN_KEYS` and its companions. Many regions also have
+keys from the Basemap version that are **ignored**, such as `merid`, `paral`,
+`resolution`, `rivers` and `scale_*`; `check_settings()` lists them.
 
 ### Differences from seagrid and tracmass
 
 These parts of the shared design do not exist here. Ask before adding them,
 and then follow `seagrid.config`:
 
-- no packaged `settings_template.toml` loaded as defaults: without a settings
-  file `Map()` raises `KeyError`, and the skeleton is a string in `__init__.py`
 - no per-project files (`trm_*.toml` / `sg_*.toml`)
-- no `check_settings()` warning about unknown or misspelt keys
 - `init()` prints a message instead of raising `FileExistsError`, and takes
   only a file name, not a directory
 
