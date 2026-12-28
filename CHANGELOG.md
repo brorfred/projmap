@@ -32,6 +32,7 @@ All notable changes to this project will be documented in this file.
 - The wheel no longer contains the old Basemap module and its data files, and
   the source package no longer contains unrelated files from the project
   directory.
+- Removed the outdated `poetry.lock`; `uv.lock` is the lock file.
 
 ### Fixed
 - `[default]` in a project's settings file, e.g. from `projmap.init()`, replaced
