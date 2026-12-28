@@ -4,7 +4,7 @@ import cartopy.crs as ccrs
 import shapely.geometry as sgeom
 
 import projmap  # noqa: F401  (installs the patch)
-from projmap.patch import _fixed_rings_to_multi_polygon
+from projmap.patch import _fixed_rings_to_multi_polygon, _is_ccw
 
 
 def ring(x0, y0, x1, y1, ccw):
@@ -57,3 +57,10 @@ def test_degenerate_geometry_is_skipped():
         FakeProjection(), [ring(0, -5, 15, 15, False)], is_ccw=True
     )
     assert [p.area for p in result.geoms] == [100]
+
+
+def test_direction_of_a_ring_that_touches_itself():
+    """Cartopy 0.26 uses the signed area; the patch must agree with it."""
+    tail = [(0, 0), (10, 0), (10, 10), (10, 20), (10, 10), (0, 10), (0, 0)]
+    assert _is_ccw(sgeom.LinearRing(tail))
+    assert not _is_ccw(sgeom.LinearRing(tail[::-1]))

@@ -1,6 +1,7 @@
 """Data plotting and annotation methods."""
 
 import cartopy.crs as ccrs
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -273,3 +274,106 @@ def test_text_in_corner_ha(mp):
 def test_text_wrong_number_of_arguments(mp):
     with pytest.raises(TypeError):
         mp.text(-70, 30)
+
+
+# --- filled contours show the right values ----------------------------------
+
+LEVELS = np.arange(-10, 11, 2.5)
+COLORS = matplotlib.colormaps["viridis"](np.linspace(0, 1, 8))
+
+
+def _field(lon, lat):
+    return 10 * np.sin(np.radians(6 * lon)) * np.cos(np.radians(3 * lat))
+
+
+def _wrong_colors(mp):
+    """Return the share of the map drawn in the color of another level."""
+    ax = mp.ax
+    mp.fig.canvas.draw()
+    image = np.asarray(mp.fig.canvas.buffer_rgba())[::-1, :, :3] / 255
+    box = ax.get_window_extent()
+    px, py = np.meshgrid(
+        np.arange(int(box.x0) + 5, int(box.x1) - 5, 5),
+        np.arange(int(box.y0) + 5, int(box.y1) - 5, 5),
+    )
+    x, y = ax.transData.inverted().transform(np.c_[px.ravel(), py.ravel()] + 0.5).T
+    lon, lat, _ = ccrs.PlateCarree().transform_points(ax.projection, x, y).T
+    value = _field(lon, lat)
+    # Skip pixels too close to a contour, or beyond the ends of the grid
+    use = np.isfinite(value) & (abs(lat) < 85)
+    use &= abs(value[:, None] - LEVELS).min(axis=1) > 0.4
+    assert use.sum() > 500
+    expected = COLORS[((value[use] + 10) // 2.5).astype(int), :3]
+    drawn = image[py.ravel(), px.ravel()][use]
+    return (abs(drawn - expected).max(axis=1) > 0.05).mean()
+
+
+GRIDS = {
+    "-180 to 180": np.arange(-180, 181, 2.0),
+    "without last column": np.arange(-180, 180, 2.0),
+    "0 to 360": np.arange(0, 361, 2.0),
+    "cell centres": np.arange(1, 360, 2.0),
+}
+
+
+@pytest.mark.parametrize("lon", GRIDS.values(), ids=GRIDS.keys())
+@pytest.mark.parametrize(
+    "options",
+    [
+        # Drawn wrong when Cartopy projects the filled shapes
+        dict(projection="lcc", lon1=5, lon2=43, lat1=53, lat2=70, lat0=44, lon0=10),
+        dict(projection="lcc", lon1=117, lon2=143, lat1=24, lat2=48, lon0=130),
+        dict(projection="lcc", lon1=-83.5, lon2=-80.5, lat1=24, lat2=26.5, lon0=-68),
+        dict(projection="robinson", lon1=-260, lon2=-75, lat1=0, lat2=70, lon0=180),
+        # The cut of the map crosses the data
+        dict(projection="north_stereo", lon1=-180, lon2=180, lat1=50, lat2=90),
+    ],
+    ids=["scandinavia", "east asia", "florida", "pacific", "arctic"],
+)
+@pytest.mark.parametrize("mesh", [False, True], ids=["1-D", "meshgrid"])
+def test_contourf_colors_match_the_data(options, lon, mesh):
+    mp = projmap.Map("nwa", **options)
+    lat = np.arange(-89, 90, 2.0)
+    data = _field(*np.meshgrid(lon, lat))
+    grid = np.meshgrid(lon, lat) if mesh else (lon, lat)
+    mp.contourf(*grid, data, levels=LEVELS, colors=COLORS, antialiased=False)
+    assert _wrong_colors(mp) < 0.02
+
+
+def test_contourf_draws_over_the_edge_of_a_global_grid():
+    """No gap where the last longitude of the grid meets the first."""
+    lon, lat = np.arange(0, 360, 2.0), np.arange(-89, 90, 2.0)
+    mp = projmap.Map("arctic")
+    mp.contourf(lon, lat, np.ones((90, 180)), levels=[0, 2], colors="red")
+    mp.ax.set_facecolor("blue")
+    mp.fig.canvas.draw()
+    image = np.asarray(mp.fig.canvas.buffer_rgba())
+    row = image[image.shape[0] // 4 : image.shape[0] * 2 // 5].astype(int)
+    assert ((row[..., 2] - row[..., 0]) > 50).sum() == 0
+
+
+def test_contourf_reaches_the_edge_where_parallels_curve():
+    options = dict(lon1=-75.5, lon2=-56, lat1=35, lat2=46, lat0=40, lon0=-65.5)
+    mp = projmap.Map("nwa", **options)
+    lon, lat = np.arange(-180, 181, 0.25), np.arange(-89, 90, 0.25)
+    data = np.ones((lat.size, lon.size))
+    mp.contourf(lon, lat, data, levels=[0, 2], colors="red")
+    mp.ax.set_facecolor("blue")
+    mp.fig.canvas.draw()
+    image = np.asarray(mp.fig.canvas.buffer_rgba()).astype(int)
+    assert ((image[..., 2] - image[..., 0]) > 100).sum() == 0
+
+
+def test_contourf_keeps_the_mask(grid):
+    lon, lat, data = grid
+    mp = projmap.Map("nwa")
+    mp.contourf(lon, lat, np.ma.masked_all(data.shape), levels=[0, 1])
+    assert all(len(path.vertices) == 0 for path in mp._im.get_paths())
+
+
+def test_contourf_leaves_curvilinear_grids_to_cartopy(monkeypatch, grid):
+    monkeypatch.setattr(projmap.Map, "_project_grid", None)
+    lon, lat = np.meshgrid(*grid[:2])
+    mp = projmap.Map("nwa")
+    mp.contourf(lon + lat / 100, lat, grid[2])
+    assert mp._im.get_array() is not None

@@ -135,9 +135,11 @@ and then follow `seagrid.config`:
 
 ## Maps and figures
 
-- `contour(clabel=...)` must keep its own pipeline: unwrap the longitudes, clip
-  to the extent, reproject, then contour **without** `transform=`. Cartopy's
-  `transform=` breaks contours into pieces and most levels lose their labels.
+- `contour(clabel=...)`, `contourf()` and `hatch()` must keep their own pipeline,
+  `_project_grid()`: unwrap the longitudes, clip to the extent, reproject, then
+  contour **without** `transform=`. Cartopy's `transform=` breaks contours into
+  pieces, so that most levels lose their labels, and may silently fill areas
+  with the wrong color. Only curvilinear grids are left to Cartopy.
 - `patch.py` replaces a private Cartopy method. A single leftover polygon is
   kept only if there are no exterior rings; otherwise stray rings from
   `contourf` flood the whole map. Run the tests with each new Cartopy release.
@@ -150,7 +152,7 @@ and then follow `seagrid.config`:
   `README.md` and `eez.CITATION` the same.
 - After changing projections, `patch.py`, styles or contours, render the
   regions in `projmap_settings.toml` before and after and look at the
-  differences. The tests check behaviour, not appearance.
+  differences. Compare filled contours with the data, not with an older version.
 
 ## Coding standards
 
@@ -180,7 +182,8 @@ and then follow `seagrid.config`:
 - **The sdist is an explicit include list.** The repository root holds user
   data that must never be published; extend the list rather than removing it.
 - **Minimum versions are the oldest that pass the tests**, not the newest
-  available. Raise one only when the code needs it, and test the declared
+  available. Raise one only when the code needs it or an older version has a
+  security problem that affects projmap, and test the declared
   minimums in a temporary environment:
 
   ```bash

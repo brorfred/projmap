@@ -20,6 +20,37 @@ from projmap.patch import _fixed_rings_to_multi_polygon
 ccrs.Projection._rings_to_multi_polygon = _fixed_rings_to_multi_polygon
 
 
+def _grid_axes(lon, lat, data):
+    """Return the 1-D axes of a regular grid, or None if it is not regular."""
+    lon, lat = np.asarray(lon), np.asarray(lat)
+    if lon.ndim == lat.ndim == 2 and lon.shape == lat.shape and lon.size:
+        if (lon == lon[:1]).all() and (lat == lat[:, :1]).all():
+            lon, lat = lon[0], lat[:, 0]
+    if lon.ndim == lat.ndim == 1 and np.shape(data) == (lat.size, lon.size):
+        return lon, lat
+    return None
+
+
+def _close_globe(lon, data, west):
+    """Extend a global grid to both sides of the map's cut, at *west*.
+
+    Grids normally leave out the last column or have a cell across the cut.
+    Either would show as a gap. Other grids are returned unchanged.
+    """
+    lon_gap = 360 - (lon[-1] - lon[0])
+    if len(lon) < 3 or not 1e-4 < lon_gap <= 1.5 * _spacing(lon):
+        return lon, data
+    weight = (west + 360 - lon[-1]) / lon_gap
+    column = (1 - weight) * data[:, -1:] + weight * data[:, :1]
+    if lon[0] - west > 1e-4:
+        lon = np.concatenate([[west + 1e-6], lon])
+        data = np.ma.concatenate([column, data], axis=1)
+    if west + 360 - lon[-1] > 1e-4:
+        lon = np.concatenate([lon, [west + 360 - 1e-6]])
+        data = np.ma.concatenate([data, column], axis=1)
+    return lon, data
+
+
 def _spacing(coord):
     """Return the median distance between neighbours in a 1-D coordinate."""
     return float(np.median(np.abs(np.diff(coord)))) if len(coord) > 1 else 0.0
@@ -648,13 +679,12 @@ class Projmap(object):
         ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         if (len(arg) == 1) and (self.lonarr is not None):
             arg = (self.lonarr, self.latarr) + arg
-        kwargs["transform"] = kwargs.get("transform", ccrs.PlateCarree())
         marker = kwargs.pop("marker", "xxxxx")
         marker_color = kwargs.pop("color", "0.5")
         border_lw = kwargs.pop("border_lw", 0)
 
-        cs = ax.contourf(
-            *arg, [-1, 0, 1], hatches=[None, marker], colors="none", **kwargs
+        cs = self._fill_contours(
+            ax, *arg, [-1, 0, 1], hatches=[None, marker], colors="none", **kwargs
         )
         cs.set_edgecolor(marker_color)
         cs.set_linewidth(border_lw)
@@ -673,16 +703,32 @@ class Projmap(object):
             If true, add a colorbar below the plot.
         **kwargs : dict
             Additional keyword arguments passed to ``ax.contourf``.
+
+        Notes
+        -----
+        The grid is projected before contouring if it has 1-D longitudes and
+        latitudes, or 2-D ones made from them by ``np.meshgrid``. Other grids
+        are left to Cartopy, which projects the filled shapes instead and may
+        invert or lose some of them. Compare with ``pcolor`` if in doubt.
         """
         ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         if (len(arg) < 3) and (self.lonarr is not None):
             arg = (self.lonarr, self.latarr) + arg
-        kwargs["transform"] = kwargs.get("transform", ccrs.PlateCarree())
         colorbar = kwargs.pop("colorbar", None)
         kwargs.pop("fieldname", None)
-        self._im = ax.contourf(*arg, **kwargs)
+        self._im = self._fill_contours(ax, *arg, **kwargs)
         if colorbar:
             self.colorbar(colorbar)
+
+    def _fill_contours(self, ax, *arg, transform=None, **kwargs):
+        """Call ``ax.contourf``, with a projected grid if it is regular."""
+        transform = ccrs.PlateCarree() if transform is None else transform
+        axes = _grid_axes(*arg[:3]) if len(arg) in (3, 4) else None
+        in_degrees = isinstance(transform, (ccrs.PlateCarree, ccrs.Geodetic))
+        if axes is None or not in_degrees or "transform_first" in kwargs:
+            return ax.contourf(*arg, transform=transform, **kwargs)
+        x, y, data = self._project_grid(*axes, arg[2], ax, transform)
+        return ax.contourf(x, y, data, *arg[3:], **kwargs)
 
     def contour(self, *arg, **kwargs):
         """Create a contour line plot on the map.
@@ -715,40 +761,8 @@ class Projmap(object):
         clabel = kwargs.pop("clabel", None)
         kwargs.pop("fieldname", None)
         if clabel is not None and clabel is not False:
-            # Clip to map extent then reproject to native CRS.  A global
-            # dataset (e.g. GEBCO) produces NaN/inf for most grid points after
-            # transform_points, which breaks contour lines for every level that
-            # spans the full map width.  Clipping first keeps only the relevant
-            # portion so contour paths are continuous.
-            lon_arr = np.asarray(arg[0])
-            lat_arr = np.asarray(arg[1])
-            data_arr = np.ma.asarray(arg[2])  # keep the mask, if any
-            lon_min, lon_max, lat_min, lat_max = ax.get_extent(crs=transform)
-            if lon_arr.ndim == 1:
-                in_degrees = isinstance(transform, (ccrs.PlateCarree, ccrs.Geodetic))
-                if in_degrees:
-                    lon_arr, order = self._unwrap_longitudes(lon_arr, ax, transform)
-                    data_arr = data_arr[:, order]
-                # Pad by at least one grid cell so that coarse grids still
-                # reach the edges of the map.
-                pad_lon = max((lon_max - lon_min) * 0.05, _spacing(lon_arr))
-                pad_lat = max((lat_max - lat_min) * 0.05, _spacing(lat_arr))
-                offset = lon_arr - (lon_min - pad_lon)
-                if in_degrees:
-                    offset = offset % 360
-                width = lon_max - lon_min + 2 * pad_lon
-                ilon = np.where((offset >= 0) & (offset <= width))[0]
-                ilat = np.where(
-                    (lat_arr >= lat_min - pad_lat) & (lat_arr <= lat_max + pad_lat)
-                )[0]
-                lon_arr = lon_arr[ilon]
-                lat_arr = lat_arr[ilat]
-                data_arr = data_arr[np.ix_(ilat, ilon)]
-                lon_arr, lat_arr = np.meshgrid(lon_arr, lat_arr)
-            proj_xyz = ax.projection.transform_points(transform, lon_arr, lat_arr)
-            self._im = ax.contour(
-                proj_xyz[..., 0], proj_xyz[..., 1], data_arr, **kwargs
-            )
+            x, y, data = self._project_grid(*arg, ax, transform)
+            self._im = ax.contour(x, y, data, **kwargs)
             clabel_kw = dict(clabel) if isinstance(clabel, dict) else {}
             clabel_kw.setdefault("inline", True)
             clabel_kw.setdefault("fmt", " {:.0f} ".format)
@@ -759,6 +773,80 @@ class Projmap(object):
             self._im = ax.contour(*arg, **kwargs)
         if colorbar:
             self.colorbar(colorbar)
+
+    def _project_grid(self, lon, lat, data, ax, transform):
+        """Return a grid in map coordinates, clipped to the map.
+
+        Clipping comes first: a global grid has points that cannot be
+        projected, which would break contours at every level.
+
+        Parameters
+        ----------
+        lon, lat : array_like
+            Coordinates in *transform*. Only 1-D ones are clipped.
+        data : array_like
+            2-D data, may be masked.
+        ax : cartopy.mpl.geoaxes.GeoAxes
+            The map axes.
+        transform : cartopy.crs.CRS
+            Coordinate system of *lon* and *lat*.
+
+        Returns
+        -------
+        x, y : numpy.ndarray
+            2-D map coordinates.
+        data : numpy.ma.MaskedArray
+            Data on the same grid, masked where it cannot be projected.
+        """
+        lon, lat = np.asarray(lon), np.asarray(lat)
+        data = np.ma.asarray(data)  # keep the mask, if any
+        if lon.ndim == 1:
+            lon_min, lon_max, lat_min, lat_max = ax.get_extent(crs=transform)
+            # Parallels may curve beyond the extent that Cartopy reports
+            edge_lat = self._edge_latitudes(ax, transform)
+            lat_min = min(lat_min, edge_lat.min(initial=lat_min))
+            lat_max = max(lat_max, edge_lat.max(initial=lat_max))
+            in_degrees = isinstance(transform, (ccrs.PlateCarree, ccrs.Geodetic))
+            if in_degrees:
+                lon, order = self._unwrap_longitudes(lon, ax, transform)
+                west = self._map_cut(ax, transform)
+                lon, data = _close_globe(lon, data[:, order], west)
+            # Pad by at least one grid cell so that coarse grids still
+            # reach the edges of the map.
+            pad_lon = max((lon_max - lon_min) * 0.05, _spacing(lon))
+            pad_lat = max((lat_max - lat_min) * 0.05, _spacing(lat))
+            offset = lon - (lon_min - pad_lon)
+            if in_degrees:
+                offset = offset % 360
+            width = lon_max - lon_min + 2 * pad_lon
+            ilon = np.where((offset >= 0) & (offset <= width))[0]
+            ilat = np.where((lat >= lat_min - pad_lat) & (lat <= lat_max + pad_lat))[0]
+            data = data[np.ix_(ilat, ilon)]
+            lon, lat = np.meshgrid(lon[ilon], lat[ilat])
+        xyz = ax.projection.transform_points(transform, lon, lat)
+        x, y = xyz[..., 0], xyz[..., 1]
+        missing = ~(np.isfinite(x) & np.isfinite(y))
+        if missing.any() and not missing.all():
+            data = np.ma.masked_where(missing, data)
+            x = np.where(missing, x[~missing][0], x)
+            y = np.where(missing, y[~missing][0], y)
+        return x, y, data
+
+    @staticmethod
+    def _edge_latitudes(ax, transform):
+        """Return the y coordinates in *transform* along the edges of the map."""
+        (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
+        x, y = np.linspace(x0, x1, 101), np.linspace(y0, y1, 101)
+        x = np.concatenate([x, x, np.full(101, x0), np.full(101, x1)])
+        y = np.concatenate([np.full(101, y0), np.full(101, y1), y, y])
+        lat = transform.transform_points(ax.projection, x, y)[:, 1]
+        return lat[np.isfinite(lat)]
+
+    @staticmethod
+    def _map_cut(ax, transform):
+        """Return the longitude in *transform* where the map is cut open."""
+        centre = ax.projection.proj4_params.get("lon_0", 0)
+        return centre - transform.proj4_params.get("lon_0", 0) - 180
 
     @staticmethod
     def _unwrap_longitudes(lon, ax, transform):
@@ -785,9 +873,8 @@ class Projmap(object):
         order : numpy.ndarray
             Column indices that put the data in the same order.
         """
-        centre = ax.projection.proj4_params.get("lon_0", 0)
-        centre -= transform.proj4_params.get("lon_0", 0)
-        west, east = centre - 180, centre + 180
+        west = Projmap._map_cut(ax, transform)
+        east = west + 360
         outside = (lon < west) | (lon > east)
         lon = np.where(outside, (lon - west) % 360 + west, lon)
         lon, order = np.unique(lon, return_index=True)

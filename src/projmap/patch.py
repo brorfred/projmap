@@ -1,13 +1,24 @@
 import cartopy.crs as ccrs
+import numpy as np
 import shapely
 import shapely.geometry as sgeom
 from shapely.prepared import prep
 
 
+def _is_ccw(ring):
+    """Return True if a ring runs counter-clockwise, from its signed area.
+
+    Same as in Cartopy 0.26. ``ring.is_ccw`` is unreliable for rings that touch
+    themselves, and disagreeing with Cartopy turns shapes inside out.
+    """
+    x, y = shapely.get_coordinates(ring).T
+    return bool(np.dot(x[:-1], y[1:]) > np.dot(x[1:], y[:-1]))
+
+
 def _fixed_rings_to_multi_polygon(self, rings, is_ccw):
     exterior_rings, interior_rings = [], []
     for ring in rings:
-        (interior_rings if ring.is_ccw != is_ccw else exterior_rings).append(ring)
+        (interior_rings if _is_ccw(ring) != is_ccw else exterior_rings).append(ring)
 
     polygon_bits = []
     for exterior_ring in exterior_rings:
