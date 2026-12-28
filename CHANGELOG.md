@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-28
+
 ### Added
 - Exclusive economic zones: `nice(eez=True)` and `add_eez()` draw all boundaries,
   or the zones of given countries. The data are downloaded from Marine Regions
@@ -26,8 +28,10 @@ All notable changes to this project will be documented in this file.
 - `subplots()` uses the `fig_kw` given to `Map()`, extended by its own.
 - GSHHG land honours `landzorder` and the keywords of `add_land()`.
 - Importing projmap no longer creates `~/.config/projmap`.
-- Lower minimum versions: Cartopy 0.23, Matplotlib 3.8, NumPy 1.26 and Dynaconf
-  3.2.4. matplotlib-scalebar, which was never used, is no longer required.
+- Lower minimum versions: Cartopy 0.23, Matplotlib 3.8 and NumPy 1.26.
+  matplotlib-scalebar, which was never used, is no longer required.
+- Dynaconf 3.2.13 or later is required. Older versions can run code from a
+  settings file if jinja2 is installed (CVE-2026-33154).
 - Shapely, used directly, is a declared dependency.
 - `Map.style` is a plain dict; use `mp.style["landface"]`, not
   `mp.style.landface`.
@@ -38,6 +42,11 @@ All notable changes to this project will be documented in this file.
 - Removed the outdated `poetry.lock`; `uv.lock` is the lock file.
 
 ### Fixed
+- `contourf()` and `hatch()` could draw areas in the wrong color or leave them
+  empty, without a warning. It depended on the region, the grid and the Cartopy
+  version. Regular grids are now projected before contouring, which is also
+  faster. Curvilinear grids still rely on Cartopy; compare them with `pcolor()`.
+- Shapes could be turned inside out with Cartopy 0.26.
 - `[default]` in a project's settings file, e.g. from `projmap.init()`, replaced
   the values of regions defined in `~/.config/projmap`.
 - `colorbar=False` and `clabel=False` switched the feature on.

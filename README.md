@@ -284,7 +284,7 @@ Python >= 3.11 and
 - [NumPy](https://numpy.org/) >= 1.26
 - [SciPy](https://scipy.org/) >= 1.11 (used by Cartopy for `streamplot`)
 - [Shapely](https://shapely.readthedocs.io/) >= 2.0
-- [Dynaconf](https://www.dynaconf.com/) >= 3.2.4
+- [Dynaconf](https://www.dynaconf.com/) >= 3.2.13
 
 ## License
 
