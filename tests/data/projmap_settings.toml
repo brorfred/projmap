@@ -57,6 +57,17 @@ lat1 = -68
 lat2 = -30
 lon0 = 160
 
+[grid]
+description = "Region with gridlines, one given as 185 instead of -175"
+projection = "merc"
+lon1 = 160
+lon2 = 190
+lat1 = -20
+lat2 = 10
+lon0 = 175
+merid = [170, 185]
+paral = [-10, 0]
+
 [eckert]
 projection = "eckert4"
 lon1 = -60

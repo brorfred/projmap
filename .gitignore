@@ -66,3 +66,6 @@ Backup[ ]of[ ]*.numbers/
 
 # Mac finder files and hidden folders
 .DS_Store
+
+# Settings that must never be committed
+.secrets.toml

@@ -1,0 +1,59 @@
+# Settings for projmap (https://github.com/brorfred/projmap).
+#
+# This file ships with projmap as its built-in defaults, and projmap.init()
+# copies it. Every table is a region: projmap.Map("nwa") draws [nwa].
+# Settings that a region leaves out are taken from [default].
+
+[default]
+description = "Global Robinson projection"
+projection = "robinson"   # lcc, merc, eckert4, north_stereo, south_stereo
+lon1 = -180               # western, eastern, southern and northern limits
+lon2 = 179
+lat1 = -80
+lat2 = 80
+lat0 = 0                  # centre of the projection
+lon0 = 0
+fontsize = "small"
+merid = []                # meridians and parallels drawn by nice(grid=True);
+paral = []                # empty: chosen automatically
+[default.style]
+    landedge = "0.4"
+    landface = "0.6"
+    landwidth = 0.2
+    landresolution = "50m"   # Natural Earth: 10m, 50m, 110m. GSHHG: low, full, ...
+    # landzorder = 10        # draw land on top of the data
+    rivercolor = "dodgerblue"
+    statecolor = "olivedrab"
+    oceancolor = "0.8"
+
+[nwa]
+description = "North West Atlantic"
+projection = "lcc"
+lon1 = -95
+lon2 = -50
+lat1 = 10
+lat2 = 50
+lat0 = 44
+lon0 = -68
+merid = [-90, -80, -70, -60]
+paral = [20, 30, 40, 50]
+
+[korea]
+description = "Korean Peninsula and surrounding waters"
+projection = "lcc"
+lon1 = 118
+lon2 = 130
+lat1 = 28
+lat2 = 41
+lat0 = 30
+lon0 = 124
+merid = [120, 125, 130]
+paral = [30, 35, 40]
+
+[antarctic]
+description = "Antarctic region"
+projection = "south_stereo"
+lon1 = -180
+lon2 = 180
+lat1 = -90
+lat2 = -40

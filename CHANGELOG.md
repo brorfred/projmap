@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Gridlines: `nice(grid=True)` and `add_grid()` draw the meridians and parallels
+  in a region's `merid` and `paral` settings, or choose positions if there are
+  none.
+- Built-in settings (`settings_template.toml`): projmap works without a
+  settings file, and settings files may leave out any default. The warning at
+  import about a missing file is gone. `projmap.init()` writes a commented copy.
+- `projmap.check_settings()` finds settings that projmap does not use, such as
+  misspelt ones. `Map()` checks `[default]` and its region, and warns once. List
+  keys that your own scripts read in `extra_keys`.
 - MIT license
 - A test suite that needs neither network access nor your own settings files
 
@@ -23,6 +32,7 @@ All notable changes to this project will be documented in this file.
 - The wheel no longer contains the old Basemap module and its data files, and
   the source package no longer contains unrelated files from the project
   directory.
+- Removed the outdated `poetry.lock`; `uv.lock` is the lock file.
 
 ### Fixed
 - `[default]` in a project's settings file, e.g. from `projmap.init()`, replaced

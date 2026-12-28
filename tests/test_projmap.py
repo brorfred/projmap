@@ -6,6 +6,7 @@ import cartopy.crs as ccrs
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from cartopy.mpl.geoaxes import GeoAxes
 
 import projmap
 
@@ -293,6 +294,73 @@ def test_locations_do_not_come_from_another_map():
 def test_locations_do_not_carry_over_to_next_map():
     projmap.Map("places")
     assert projmap.Map("nwa").locations == []
+
+
+@pytest.fixture
+def gridlines(monkeypatch):
+    """Record the keyword arguments of ax.gridlines calls, then run them."""
+    calls = []
+    original = GeoAxes.gridlines
+
+    def record(self, *args, **kw):
+        calls.append(kw)
+        return original(self, *args, **kw)
+
+    monkeypatch.setattr(GeoAxes, "gridlines", record)
+    return calls
+
+
+def test_nice_has_no_grid_by_default(features, gridlines):
+    projmap.Map("grid").nice()
+    projmap.Map("grid").nice(grid=False)
+    assert gridlines == []
+
+
+@pytest.mark.parametrize("grid", [True, {}])
+def test_nice_grid_uses_the_region(features, gridlines, grid):
+    projmap.Map("grid").nice(grid=grid)
+    (kw,) = gridlines
+    assert list(kw["xlocs"]) == [-175, 170]
+    assert list(kw["ylocs"]) == [-10, 0]
+
+
+def test_nice_grid_options(features, gridlines):
+    projmap.Map("grid").nice(grid={"paral": [5], "color": "red"})
+    (kw,) = gridlines
+    assert (list(kw["ylocs"]), kw["color"]) == ([5], "red")
+
+
+def test_grid_positions(gridlines):
+    projmap.Map("mixedCase").add_grid()  # nothing in the settings: automatic
+    projmap.Map("grid").add_grid(merid=[])  # none
+    projmap.Map("nwa", merid=[-70]).add_grid()
+    assert gridlines[0]["xlocs"] is None and gridlines[0]["ylocs"] is None
+    assert len(gridlines[1]["xlocs"]) == 0 and len(gridlines[1]["ylocs"]) == 2
+    assert list(gridlines[2]["xlocs"]) == [-70]
+
+
+def test_grid_lines_lie_on_the_meridians():
+    mp = projmap.Map("grid")
+    lines = mp.add_grid()
+    mp.fig.canvas.draw()
+    points = np.vstack([s for c in lines.xline_artists for s in c.get_segments()])
+    lonlat = ccrs.PlateCarree().transform_points(ccrs.PlateCarree(), *points.T)
+    assert set(np.round(lonlat[:, 0])) == {-175, 170}
+
+
+def test_grid_labels():
+    mp = projmap.Map("grid", merid=[170, 180])
+    assert mp.add_grid().label_artists == []
+    lines = mp.add_grid(labels=True)
+    mp.fig.canvas.draw()
+    texts = {t.get_text() for t in lines.label_artists if t.get_visible()}
+    assert {"170°E", "0°"} <= texts
+
+
+def test_grid_on_subplot():
+    mp = projmap.Map("nwa")
+    _, axes = mp.subplots(1, 2)
+    assert mp.add_grid(ax=1).axes is axes[1]
 
 
 def test_add_tiles(monkeypatch):

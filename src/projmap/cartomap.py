@@ -52,6 +52,7 @@ class Projmap(object):
             All extra keys are set as instance attributes.
         """
         config.change_env(region)
+        config.check_once(region, stacklevel=3)
         self.region = region
         self.fig_kw = fig_kw
         self.proj_kw = proj_kw
@@ -70,13 +71,15 @@ class Projmap(object):
         # recently created Map, which is not necessarily this one.
         self.fontsize = settings.get("fontsize", None)
         self.locations = list(settings.get("locations", []))
+        self.merid = list(settings.get("merid", []))
+        self.paral = list(settings.get("paral", []))
         for key, val in self.proj_kw.items():
             setattr(self, key, val)
         if self.lon0 is None:
             self.lon0 = self.lon1 + (self.lon2 - self.lon1) / 2
         # A partial style, from the region or the caller, extends the defaults.
         self.style = {
-            **settings.from_env("default").get("style", {}),
+            **config.default_style(),
             **settings.get("style", {}),
             **proj_kw.get("style", {}),
         }
@@ -302,6 +305,7 @@ class Projmap(object):
         borders=True,
         rivers=False,
         states=False,
+        grid=False,
         **kwargs,
     ):
         """Draw a complete base map with land, borders, and optional features.
@@ -318,6 +322,9 @@ class Projmap(object):
             Draw major rivers. Defaults to False.
         states : bool, optional
             Draw state/province boundaries. Defaults to False.
+        grid : bool or dict, optional
+            Draw meridians and parallels. A dict is passed as keyword
+            arguments to ``add_grid``. Defaults to False.
         **proj_kw : dict
             Additional keyword arguments forwarded to ``add_land`` and
             ``_get_or_create_axis``.
@@ -346,9 +353,62 @@ class Projmap(object):
                 edgecolor=self.style["statecolor"],
             )
 
+        if grid or isinstance(grid, dict):
+            self.add_grid(**(grid if isinstance(grid, dict) else {}))
+
         facecolor = self.style["oceancolor"] if facecolor is None else facecolor
         if facecolor is not None:
             ax.set_facecolor(facecolor)
+
+    def add_grid(self, merid=None, paral=None, labels=False, **kwargs):
+        """Draw meridians and parallels.
+
+        Parameters
+        ----------
+        merid : array_like, optional
+            Longitudes of the meridians; an empty list draws none. Defaults to
+            the region's ``merid`` setting. If that is empty or missing,
+            Cartopy chooses the positions.
+        paral : array_like, optional
+            Latitudes of the parallels, with the same rules as *merid*.
+        labels : bool, optional
+            Label the lines outside the left and bottom edges. A single map
+            fills its figure, so save it with ``bbox_inches="tight"`` to see
+            them. Defaults to False.
+        ax : int or matplotlib.axes.Axes, optional
+            Subplot index or axis object. Normally only used with subplots.
+        **kwargs : dict
+            Additional keyword arguments passed to ``ax.gridlines``, such as
+            ``color``, ``linewidth``, ``linestyle``, ``alpha`` and ``zorder``.
+
+        Returns
+        -------
+        cartopy.mpl.gridliner.Gridliner
+            The gridlines, for further changes.
+        """
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
+        if merid is None:
+            merid = self.merid if len(self.merid) > 0 else None
+        if paral is None:
+            paral = self.paral if len(self.paral) > 0 else None
+        if merid is not None:
+            # Cartopy only draws meridians within -180..180.
+            merid = np.asarray(merid, dtype=float)
+            wrapped = (merid + 180) % 360 - 180
+            merid = np.unique(np.where(abs(merid) > 180, wrapped, merid))
+        style = {"color": "0.3", "linewidth": 0.5, "linestyle": "--", "alpha": 0.6}
+        if labels:
+            style |= {
+                "draw_labels": ["left", "bottom"],
+                "x_inline": False,
+                "y_inline": False,
+                "rotate_labels": False,
+                "xlabel_style": {"size": self.fontsize},
+                "ylabel_style": {"size": self.fontsize},
+            }
+        return ax.gridlines(
+            crs=ccrs.PlateCarree(), xlocs=merid, ylocs=paral, **{**style, **kwargs}
+        )
 
     def subplots(
         self,
