@@ -559,18 +559,6 @@ wheels = [
 ]
 
 [[package]]
-name = "matplotlib-scalebar"
-version = "0.9.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "matplotlib" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/c5/3d/e76e0e48c96e43b656446c35990824f20136de21940a7436020ab757a54d/matplotlib_scalebar-0.9.0.tar.gz", hash = "sha256:f91adc5e4e67ac920a8fa98a55f904d56e5c2da4d56286748c31ec62146362be", size = 1180588, upload-time = "2025-01-17T22:10:59.349Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a8/c0/2dfab7b319dabe23f5a7b515a797c74b501d15c72e7a03837cf0cf779b9e/matplotlib_scalebar-0.9.0-py3-none-any.whl", hash = "sha256:5140525cd4e0c60bcade541b86571dabaf446fa69192530bd82d60b54601aa79", size = 16411, upload-time = "2025-01-17T22:10:57.319Z" },
-]
-
-[[package]]
 name = "netcdf4"
 version = "1.7.4"
 source = { registry = "https://pypi.org/simple" }
@@ -872,10 +860,10 @@ dependencies = [
     { name = "cartopy" },
     { name = "dynaconf" },
     { name = "matplotlib" },
-    { name = "matplotlib-scalebar" },
     { name = "numpy" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "shapely" },
 ]
 
 [package.dev-dependencies]
@@ -890,12 +878,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cartopy", specifier = ">=0.25.0" },
-    { name = "dynaconf", specifier = ">=3.2.12" },
-    { name = "matplotlib", specifier = ">=3.10.8" },
-    { name = "matplotlib-scalebar", specifier = ">=0.9.0" },
-    { name = "numpy", specifier = ">=2.4.3" },
-    { name = "scipy", specifier = ">=1.17" },
+    { name = "cartopy", specifier = ">=0.23.0" },
+    { name = "dynaconf", specifier = ">=3.2.4" },
+    { name = "matplotlib", specifier = ">=3.8.0" },
+    { name = "numpy", specifier = ">=1.26.0" },
+    { name = "scipy", specifier = ">=1.11.0" },
+    { name = "shapely", specifier = ">=2.0.0" },
 ]
 
 [package.metadata.requires-dev]

@@ -14,6 +14,11 @@ All notable changes to this project will be documented in this file.
 - `subplots()` uses the `fig_kw` given to `Map()`, extended by its own.
 - GSHHG land honours `landzorder` and the keywords of `add_land()`.
 - Importing projmap no longer creates `~/.config/projmap`.
+- Lower minimum versions: Cartopy 0.23, Matplotlib 3.8, NumPy 1.26 and Dynaconf
+  3.2.4. matplotlib-scalebar, which was never used, is no longer required.
+- Shapely, used directly, is a declared dependency.
+- `Map.style` is a plain dict; use `mp.style["landface"]`, not
+  `mp.style.landface`.
 - SciPy is a dependency; Cartopy needs it for `streamplot()`.
 - The wheel no longer contains the old Basemap module and its data files, and
   the source package no longer contains unrelated files from the project

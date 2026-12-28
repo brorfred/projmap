@@ -11,12 +11,13 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
-    "cartopy>=0.25.0",
-    "dynaconf>=3.2.12",
-    "matplotlib-scalebar>=0.9.0",
-    "matplotlib>=3.10.8",
-    "numpy>=2.4.3",
-    "scipy>=1.17",
+    # The oldest versions that pass the tests, not the newest available.
+    "cartopy>=0.23.0",
+    "dynaconf>=3.2.4",
+    "matplotlib>=3.8.0",
+    "numpy>=1.26.0",
+    "scipy>=1.11.0",
+    "shapely>=2.0.0",
 ]
 
 [dependency-groups]

@@ -220,12 +220,14 @@ All plotting methods accept a `colorbar=True` keyword to add a colorbar, and pas
 
 ## Dependencies
 
-- [Cartopy](https://scitools.org.uk/cartopy/) >= 0.25
-- [Matplotlib](https://matplotlib.org/) >= 3.10
-- [NumPy](https://numpy.org/) >= 2.4
-- [SciPy](https://scipy.org/) >= 1.17 (used by Cartopy for `streamplot`)
-- [Dynaconf](https://www.dynaconf.com/) >= 3.2
-- [matplotlib-scalebar](https://github.com/ppinard/matplotlib-scalebar) >= 0.9
+Python >= 3.11 and
+
+- [Cartopy](https://scitools.org.uk/cartopy/) >= 0.23
+- [Matplotlib](https://matplotlib.org/) >= 3.8
+- [NumPy](https://numpy.org/) >= 1.26
+- [SciPy](https://scipy.org/) >= 1.11 (used by Cartopy for `streamplot`)
+- [Shapely](https://shapely.readthedocs.io/) >= 2.0
+- [Dynaconf](https://www.dynaconf.com/) >= 3.2.4
 
 ## License
 

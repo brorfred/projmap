@@ -79,6 +79,16 @@ def test_no_ax_after_subplots_keeps_figure(mp):
     assert mp.fig is fig
 
 
+def test_axes_in_subfigure(mp, grid):
+    fig = plt.figure()
+    left, _ = fig.subfigures(1, 2)
+    ax = left.add_subplot(projection=mp.proj)
+    mp.pcolor(*grid, ax=ax, colorbar=True)
+    mp.plot([-70, -60], [30, 40])
+    assert mp.fig is fig
+    assert len(ax.lines) == 1
+
+
 def test_numpy_integer_ax(mp):
     _, axes = mp.subplots(1, 2)
     mp.plot([-70, -60], [30, 40], ax=0)

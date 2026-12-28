@@ -10,7 +10,6 @@ import cartopy.io.img_tiles as cimgt
 import matplotlib.path as mpath
 import matplotlib.pyplot as plt
 import numpy as np
-from dynaconf.utils.boxing import DynaBox
 
 from projmap import config
 from projmap.config import settings
@@ -76,13 +75,11 @@ class Projmap(object):
         if self.lon0 is None:
             self.lon0 = self.lon1 + (self.lon2 - self.lon1) / 2
         # A partial style, from the region or the caller, extends the defaults.
-        self.style = DynaBox(
-            {
-                **settings.from_env("default").get("style", {}),
-                **settings.get("style", {}),
-                **proj_kw.get("style", {}),
-            }
-        )
+        self.style = {
+            **settings.from_env("default").get("style", {}),
+            **settings.get("style", {}),
+            **proj_kw.get("style", {}),
+        }
         if (len(plt.gcf().get_axes()) > 0) and clf:
             plt.clf()
 
@@ -451,7 +448,7 @@ class Projmap(object):
                 setattr(self, "ax", self.axes)
         elif ax is not None:
             self.ax = ax
-            self.fig = ax.get_figure(root=True)
+            self.fig = ax.figure.canvas.figure  # not the SubFigure, if any
         elif not self._map_is_open():
             self.new_map()
         return self.ax
