@@ -104,6 +104,26 @@ import projmap
 mp = projmap.Map("myregion")
 mp.nice()                          # land + ocean + borders
 mp.nice(rivers=True, states=True)  # optionally add rivers and state borders
+mp.nice(grid=True)                 # optionally add meridians and parallels
+```
+
+### Gridlines
+
+`mp.nice(grid=True)` draws the meridians and parallels given in the region's settings. Without them, suitable positions are chosen automatically:
+
+```toml
+[myregion]
+merid = [-10, 0, 10, 20]
+paral = [50, 55, 60]
+```
+
+`mp.add_grid()` does the same on an existing map and takes other positions, labels and line styles:
+
+```python
+mp.add_grid(merid=[-5, 5, 15], paral=[55], color="red", linewidth=1)
+
+mp.add_grid(labels=True)  # labels are outside the map ...
+mp.fig.savefig("map.png", bbox_inches="tight")  # ... so make room for them
 ```
 
 ### Plotting data
@@ -212,7 +232,7 @@ They are drawn automatically by `mp.nice()` / `mp.add_locations()`.
 | Method | Description |
 |--------|-------------|
 | `Map(region, **proj_kw)` | Create a map for the given region |
-| `nice(borders, rivers, states)` | Draw a complete base map |
+| `nice(borders, rivers, states, grid)` | Draw a complete base map |
 | `pcolor(lon, lat, data, **kw)` | Pseudocolor plot |
 | `contourf(lon, lat, data, **kw)` | Filled contour plot |
 | `contour(lon, lat, data, **kw)` | Contour lines (supports `clabel=True`) |
@@ -225,6 +245,7 @@ They are drawn automatically by `mp.nice()` / `mp.add_locations()`.
 | `colorbar(**kw)` | Add horizontal colorbar |
 | `add_tiles(zoom, tile_source)` | Add tile imagery |
 | `add_land(**kw)` | Draw land features |
+| `add_grid(merid, paral, labels, **kw)` | Draw meridians and parallels |
 | `subplots(nrows, ncols, **kw)` | Create multi-panel figure |
 | `set_style(landface, landedge, ...)` | Override map style |
 | `set_extent(**kw)` | Set geographic extent |

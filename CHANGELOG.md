@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Gridlines: `nice(grid=True)` and `add_grid()` draw the meridians and parallels
+  in a region's `merid` and `paral` settings, or choose positions if there are
+  none.
 - Built-in settings (`settings_template.toml`): projmap works without a
   settings file, and settings files may leave out any default. The warning at
   import about a missing file is gone. `projmap.init()` writes a commented copy.

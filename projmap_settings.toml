@@ -11,7 +11,6 @@ lat0 = 0
 lon0 = 0
 merid = []
 paral = []
-merid_offset = 0
 #merid = [-180, -150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150]
 #paral = [-75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75]
 fontsize = "small"
@@ -41,7 +40,6 @@ lat2 =   46
 lon2 =  -63
 lat0 =   44
 lon0 = -68
-resolution = "i"
 merid = [-70, -68, -66, -64]
 paral =[41, 42, 43, 44, 45, 46]
 
@@ -54,12 +52,8 @@ lat2 = 44.15
 lon2 = -69.3
 lat0 = 44
 lon0 = -68
-resolution = "f"
 merid = [-70, -68, -66, -64]
 paral =[41, 42, 43, 44, 45, 46]
-scale_lon = -70
-scale_lat = 43.3
-scale_dst =50
 
 [nwa]
 description =  "North West Atlantic"
@@ -70,7 +64,6 @@ lat2 =    50
 lon2 =   -50
 lat0 = 44
 lon0 = -68
-resolution = "i"
 merid = [-90, -80, -70, -60]
 paral =[20, 30, 40, 50, 60]
 
@@ -83,7 +76,6 @@ lat2 =    50
 lon2 =   -50
 lat0 = 44
 lon0 = -68
-resolution = "i"
 merid = [-90, -80, -70, -60]
 paral = [30, 35, 40, 45, 50]
 
@@ -96,7 +88,6 @@ lat2 =    46.0
 lon2 =   -56.0
 lat0 = 40.0
 lon0 = -65.5
-resolution = "i"
 merid = [-90, -80, -70, -60]
 paral = [35, 40, 45]
 
@@ -110,7 +101,6 @@ lat2 =   -20
 lon2 =    30
 lat0 = -40
 lon0 = 0
-resolution = "i"
 merid = [-60, -40, -20, 0, 20, 40]
 paral = [-60, -50, -40, -30]
 
@@ -123,7 +113,6 @@ lat2 =    60
 lon2 =  -100
 lat0 =   40
 lon0 =  -130
-resolution = "i"
 merid = [-60, -45, -30, -15, 0, 15, 30, 45]
 paral = [-80, -60, -40, -20]
 
@@ -139,7 +128,6 @@ lat0 =   20
 lon0 =   -7
 merid = [-80, -60, -40, -20, 0]
 paral = [20, 30, 40, 50, 60]
-lonlabels = [0, 0, 0, 1]
 
 [klamath]
 description = "Northern California Coast including the Klamath river."
@@ -185,11 +173,9 @@ lat0 = 0
 lon0 = -0
 merid = [0,]
 paral = [5,]
-#coast_resolution = "50m"
 [satl.style]
     dynaconf_merge = {enabled=true}
     landresolution = "50m"
-rivers = true
 
 
 [omi_cruise]
@@ -203,8 +189,6 @@ lat0 = 0
 lon0 = -0
 merid = [0,]
 paral = [5,]
-coast_resolution = "full"
-rivers = true
 locations = [
     { name = "Tema",      lon = 0.000278,  lat = 5.6333, color="tab:red", va="top"},
     { name = "Accra",     lon = -0.205874, lat = 5.6148, color="tab:red", va="top"},
@@ -213,7 +197,6 @@ locations = [
     { name = "Ayitepa",    lon = 0.267,    lat = 5.7830, color="tab:blue"},
     { name = "Prampram",  lon = 0.1,       lat = 5.7167, color="tab:blue"},
 ]
-landresolution = "full"
 [omi_cruise.style]
     landedge = "0.4"
     landface = "0.7"
@@ -323,9 +306,6 @@ lat0 = 44
 lon0 = -70.8
 merid = [-71, -70.5, -70]
 paral = [42, 42.5]
-scale_lon = -69.95
-scale_lat = 42.7
-scale_dst = 50
 
 [bob]
 description = "Bay of Bengal"

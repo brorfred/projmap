@@ -79,6 +79,8 @@ KNOWN_KEYS = frozenset(
         "lat2",
         "fontsize",
         "locations",
+        "merid",
+        "paral",
         "style",
         "extra_keys",
     }

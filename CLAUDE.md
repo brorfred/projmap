@@ -119,9 +119,9 @@ It is followed by these files; a later file wins and missing files are skipped:
   `tests/data/projmap_settings.toml` if a test needs it. Check the user's
   regions in `projmap_settings.toml` as well.
 
-The keys in use are `KNOWN_KEYS` and its companions. Many regions also have
-keys from the Basemap version that are **ignored**, such as `merid`, `paral`,
-`resolution`, `rivers` and `scale_*`; `check_settings()` lists them.
+The keys in use are `KNOWN_KEYS` and its companions. Empty `merid` and `paral`
+settings mean automatic gridlines; an empty list passed to `add_grid()` means
+none.
 
 ### Differences from seagrid and tracmass
 

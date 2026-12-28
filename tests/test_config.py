@@ -142,14 +142,14 @@ def test_check_settings_ignores_secrets(extra_file):
 
 
 def test_map_warns_about_default_and_region_once(extra_file):
-    extra_file("[default]\nmerid = []\n[nwa]\nparal = []\n")
+    extra_file("[default]\nrivers = 1\n[nwa]\nresolution = 1\n")
     with pytest.warns(UserWarning) as record:
         projmap.Map("nwa")
         projmap.Map("NWA")
         projmap.Map("dark")
     text = [str(w.message) for w in record]
-    assert ["merid" in t for t in text] == [True, False]
-    assert ["paral" in t for t in text] == [False, True]
+    assert ["rivers" in t for t in text] == [True, False]
+    assert ["resolution" in t for t in text] == [False, True]
     assert {w.filename for w in record} == {__file__}
 
 

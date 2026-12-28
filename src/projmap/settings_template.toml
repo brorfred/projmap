@@ -14,6 +14,8 @@ lat2 = 80
 lat0 = 0                  # centre of the projection
 lon0 = 0
 fontsize = "small"
+merid = []                # meridians and parallels drawn by nice(grid=True);
+paral = []                # empty: chosen automatically
 [default.style]
     landedge = "0.4"
     landface = "0.6"
@@ -33,6 +35,8 @@ lat1 = 10
 lat2 = 50
 lat0 = 44
 lon0 = -68
+merid = [-90, -80, -70, -60]
+paral = [20, 30, 40, 50]
 
 [korea]
 description = "Korean Peninsula and surrounding waters"
@@ -43,6 +47,8 @@ lat1 = 28
 lat2 = 41
 lat0 = 30
 lon0 = 124
+merid = [120, 125, 130]
+paral = [30, 35, 40]
 
 [antarctic]
 description = "Antarctic region"
