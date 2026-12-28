@@ -10,8 +10,10 @@ import cartopy.io.img_tiles as cimgt
 import matplotlib.path as mpath
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import to_rgba
 
 from projmap import config
+from projmap import eez as eez_data
 from projmap.config import settings
 from projmap.patch import _fixed_rings_to_multi_polygon
 
@@ -306,6 +308,7 @@ class Projmap(object):
         rivers=False,
         states=False,
         grid=False,
+        eez=False,
         **kwargs,
     ):
         """Draw a complete base map with land, borders, and optional features.
@@ -325,6 +328,9 @@ class Projmap(object):
         grid : bool or dict, optional
             Draw meridians and parallels. A dict is passed as keyword
             arguments to ``add_grid``. Defaults to False.
+        eez : bool or dict, optional
+            Draw exclusive economic zones. A dict is passed as keyword
+            arguments to ``add_eez``. Defaults to False.
         **proj_kw : dict
             Additional keyword arguments forwarded to ``add_land`` and
             ``_get_or_create_axis``.
@@ -353,12 +359,70 @@ class Projmap(object):
                 edgecolor=self.style["statecolor"],
             )
 
+        if eez or isinstance(eez, dict):
+            self.add_eez(**(eez if isinstance(eez, dict) else {}))
         if grid or isinstance(grid, dict):
             self.add_grid(**(grid if isinstance(grid, dict) else {}))
 
         facecolor = self.style["oceancolor"] if facecolor is None else facecolor
         if facecolor is not None:
             ax.set_facecolor(facecolor)
+
+    def add_eez(self, countries=None, **kwargs):
+        """Draw exclusive economic zones (EEZs).
+
+        Unsettled boundaries, joint regimes and overlapping claims are dashed.
+        The data come from Marine Regions and are downloaded once, see
+        ``projmap.eez``. Cite them as ``projmap.eez.CITATION``.
+
+        Parameters
+        ----------
+        countries : str or list of str, optional
+            Draw the zones of these countries as filled areas. Names are listed
+            by ``projmap.eez.countries()``; three-letter ISO codes work too.
+            Defaults to the boundaries of all zones, as lines.
+        color, c, edgecolor : str, optional
+            Line color. Defaults to ``self.style["eezcolor"]``.
+        facecolor : str, optional
+            Fill color of the zones of *countries*. Defaults to the line color.
+        alpha : float, optional
+            Opacity of the fill if *countries* is given (defaults to 0.2),
+            otherwise of the lines.
+        linewidth : float, optional
+            Line width. Defaults to ``self.style["eezwidth"]``.
+        linestyle : str, optional
+            Use this line style for all lines, also unsettled ones.
+        zorder : float, optional
+            Drawing order. Defaults to 2, above data and, if ``landzorder`` is
+            higher, below land.
+        ax : int or matplotlib.axes.Axes, optional
+            Subplot index or axis object. Normally only used with subplots.
+        **kwargs : dict
+            Additional keyword arguments passed to ``ax.add_geometries``.
+        """
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
+        color = self.style["eezcolor"]
+        for key in ["c", "color", "edgecolor"]:
+            color = kwargs.pop(key, color)
+        if countries is None:
+            if "facecolor" in kwargs:
+                raise ValueError("Give countries to fill their zones with facecolor")
+            settled, unsettled = eez_data.boundaries()
+            kwargs["facecolor"] = "none"
+        else:
+            settled, unsettled = eez_data.zones(countries)
+            fill = kwargs.pop("facecolor", color)
+            kwargs["facecolor"] = to_rgba(fill, kwargs.pop("alpha", 0.2))
+        kwargs = {
+            "edgecolor": color,
+            "linewidth": self.style["eezwidth"],
+            "zorder": 2,
+            **kwargs,
+        }
+        for shapes, linestyle in [(settled, "-"), (unsettled, "--")]:
+            if shapes:
+                style = {"linestyle": linestyle, **kwargs}
+                ax.add_geometries(shapes, ccrs.PlateCarree(), **style)
 
     def add_grid(self, merid=None, paral=None, labels=False, **kwargs):
         """Draw meridians and parallels.

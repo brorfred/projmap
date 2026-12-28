@@ -105,6 +105,7 @@ mp = projmap.Map("myregion")
 mp.nice()                          # land + ocean + borders
 mp.nice(rivers=True, states=True)  # optionally add rivers and state borders
 mp.nice(grid=True)                 # optionally add meridians and parallels
+mp.nice(eez=True)                  # optionally add exclusive economic zones
 ```
 
 ### Gridlines
@@ -125,6 +126,22 @@ mp.add_grid(merid=[-5, 5, 15], paral=[55], color="red", linewidth=1)
 mp.add_grid(labels=True)  # labels are outside the map ...
 mp.fig.savefig("map.png", bbox_inches="tight")  # ... so make room for them
 ```
+
+### Exclusive economic zones
+
+```python
+mp.add_eez()                                    # all boundaries, as lines
+mp.add_eez(countries=["Ghana", "Togo"])         # filled zones
+mp.add_eez("GHA", color="red", facecolor="none", linewidth=1)
+
+projmap.eez.countries()                         # all names
+```
+
+Unsettled boundaries, joint regimes and overlapping claims are dashed. Overseas territories have their own names, such as `"Azores"` or `"Hawaii"`. Set the default look with `eezcolor` and `eezwidth` in a region's style.
+
+The data are downloaded from [Marine Regions](https://www.marineregions.org/) and kept for later use offline: the boundaries of the whole world (7 MB) at the first `add_eez()`, and each country's zone the first time it is drawn. They have no legal value and are licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/), so cite them when you publish a map:
+
+> Flanders Marine Institute (2023). Maritime Boundaries Geodatabase: Maritime Boundaries and Exclusive Economic Zones (200NM), version 12. Available online at https://www.marineregions.org/. https://doi.org/10.14284/632
 
 ### Plotting data
 
@@ -232,7 +249,7 @@ They are drawn automatically by `mp.nice()` / `mp.add_locations()`.
 | Method | Description |
 |--------|-------------|
 | `Map(region, **proj_kw)` | Create a map for the given region |
-| `nice(borders, rivers, states, grid)` | Draw a complete base map |
+| `nice(borders, rivers, states, grid, eez)` | Draw a complete base map |
 | `pcolor(lon, lat, data, **kw)` | Pseudocolor plot |
 | `contourf(lon, lat, data, **kw)` | Filled contour plot |
 | `contour(lon, lat, data, **kw)` | Contour lines (supports `clabel=True`) |
@@ -245,6 +262,7 @@ They are drawn automatically by `mp.nice()` / `mp.add_locations()`.
 | `colorbar(**kw)` | Add horizontal colorbar |
 | `add_tiles(zoom, tile_source)` | Add tile imagery |
 | `add_land(**kw)` | Draw land features |
+| `add_eez(countries, **kw)` | Draw exclusive economic zones |
 | `add_grid(merid, paral, labels, **kw)` | Draw meridians and parallels |
 | `subplots(nrows, ncols, **kw)` | Create multi-panel figure |
 | `set_style(landface, landedge, ...)` | Override map style |

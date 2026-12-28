@@ -96,6 +96,8 @@ KNOWN_STYLE_KEYS = frozenset(
         "oceancolor",
         "rivercolor",
         "statecolor",
+        "eezcolor",
+        "eezwidth",
         "dynaconf_merge",
     }
 )

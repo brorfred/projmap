@@ -25,6 +25,8 @@ paral = []                # empty: chosen automatically
     rivercolor = "dodgerblue"
     statecolor = "olivedrab"
     oceancolor = "0.8"
+    eezcolor = "tab:blue"
+    eezwidth = 0.5
 
 [nwa]
 description = "North West Atlantic"
