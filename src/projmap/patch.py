@@ -54,7 +54,13 @@ def _fixed_rings_to_multi_polygon(self, rings, is_ccw):
             )
         )
         if not polygon.is_empty:
-            if isinstance(polygon, sgeom.MultiPolygon):
+            if isinstance(polygon, sgeom.Polygon):
+                # Without exterior rings this is a shape covering the globe.
+                # With them, it comes from a stray, degenerate ring left over
+                # from e.g. contourf, and would flood the whole map.
+                if not exterior_rings:
+                    polygon_bits.append(polygon)
+            elif isinstance(polygon, sgeom.MultiPolygon):
                 polygon_bits.extend(polygon.geoms)
             elif isinstance(polygon, sgeom.GeometryCollection):
                 for geom in polygon.geoms:

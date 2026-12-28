@@ -7,6 +7,8 @@ name = "projmap"
 version = "2.0.5"
 description = "Simplify the generation of maps using Cartopy"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "cartopy>=0.25.0",
@@ -14,6 +16,7 @@ dependencies = [
     "matplotlib-scalebar>=0.9.0",
     "matplotlib>=3.10.8",
     "numpy>=2.4.3",
+    "scipy>=1.17",
 ]
 
 [dependency-groups]
@@ -25,8 +28,30 @@ dev = [
     "netcdf4>=1.7.4",
 ]
 
-[tool.setuptools.dynamic]
-version = {attr = "projmap.__version__"}
+[tool.hatch.build]
+exclude = ["* copy.py"]
+
+# List what goes into the source package, so that local data and scripts in the
+# project directory are never published by accident.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/projmap",
+    "tests",
+    "CHANGELOG.md",
+    "LICENSE",
+    "projmap_settings.toml",
+]
+
+# The Basemap version (1.x) is kept in the repository only.
+[tool.hatch.build.targets.wheel]
+packages = ["src/projmap"]
+exclude = [
+    "* copy.py",
+    "src/projmap/basemap.py",
+    "src/projmap/map_region.py",
+    "src/projmap/map_regions.cfg",
+    "src/projmap/data",
+]
 
 [tool.commitizen]
 name = "cz_conventional_commits"

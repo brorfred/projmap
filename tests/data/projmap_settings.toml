@@ -1,0 +1,92 @@
+# Settings used by the test suite only (see tests/conftest.py).
+[default]
+description = "Global Robinson projection"
+projection = "robinson"
+lon1 = -180
+lon2 = 179
+lat1 = -80
+lat2 = 80
+lat0 = 0
+lon0 = 0
+fontsize = "small"
+[default.style]
+    landresolution = "50m"
+    landedge = "0.4"
+    landface = "0.6"
+    landwidth = 0.2
+    rivercolor = "dodgerblue"
+    statecolor = "olivedrab"
+    oceancolor = "0.8"
+
+[nwa]
+description = "North West Atlantic"
+projection = "lcc"
+lon1 = -95
+lon2 = -50
+lat1 = 10
+lat2 = 50
+lat0 = 44
+lon0 = -68
+
+[mixedCase]
+description = "Region with upper-case letters"
+projection = "merc"
+lon1 = 0
+lon2 = 20
+lat1 = 0
+lat2 = 20
+
+[dark]
+description = "Region with its own style"
+projection = "robinson"
+lon1 = -180
+lon2 = 179
+lat1 = -80
+lat2 = 80
+lon0 = 100
+[dark.style]
+    landface = "#262626"
+    oceancolor = "#353a3c"
+
+[dateline]
+description = "Mercator region crossing the dateline"
+projection = "merc"
+lon1 = 119
+lon2 = 200
+lat1 = -68
+lat2 = -30
+lon0 = 160
+
+[eckert]
+projection = "eckert4"
+lon1 = -60
+lon2 = 30
+lat1 = -60
+lat2 = 15
+lon0 = -10
+
+[places]
+description = "Region with named locations"
+projection = "eckert4"
+lon1 = -0.6
+lon2 = 0.6
+lat1 = 5
+lat2 = 5.9
+locations = [
+    { name = "Tema",  lon = 0.0,  lat = 5.6, color = "tab:red", va = "top" },
+    { name = "Accra", lon = -0.2, lat = 5.5, color = "tab:blue", ha = "left" },
+]
+
+[arctic]
+projection = "north_stereo"
+lon1 = -180
+lon2 = 180
+lat1 = 60
+lat2 = 90
+
+[antarctic]
+projection = "south_stereo"
+lon1 = -180
+lon2 = 180
+lat1 = -90
+lat2 = -40

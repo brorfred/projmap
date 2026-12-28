@@ -30,7 +30,6 @@ import tomllib
 from dynaconf import Dynaconf
 
 USER_DIR = pathlib.Path("~/.config/projmap").expanduser()
-USER_DIR.mkdir(parents=True, exist_ok=True)
 GLOB_DIR = pathlib.Path("/etc/projmap/")
 CURR_DIR = pathlib.Path("./").absolute()
 settings_files = [
@@ -110,5 +109,37 @@ def change_env(new_env):
         )
     settings.setenv(new_env)
     settings.reload()
+    _restore_region_settings(new_env)
 
 
+def _restore_region_settings(region):
+    """Let the region's own settings win over ``[default]`` in any file.
+
+    Dynaconf loads ``[default]`` and the region file by file, so that
+    ``[default]`` in a project file would replace the values of a region
+    defined in the user's file.
+
+    Parameters
+    ----------
+    region : str
+        Name of the active region, in any case.
+    """
+    if region.lower() == "default":
+        return
+    shadowed = {}
+    for path in settings_files:
+        if path.suffix != ".toml" or not path.exists():
+            continue
+        with open(path, "rb") as f:
+            tables = {key.lower(): val for key, val in tomllib.load(f).items()}
+        own = tables.get(region.lower(), {})
+        defaults = {key.lower() for key in tables.get("default", {})}
+        # (value, True if a [default] loaded later has replaced it)
+        shadowed = {
+            key: (value, lost or key.lower() in defaults)
+            for key, (value, lost) in shadowed.items()
+        }
+        shadowed.update({key: (value, False) for key, value in own.items()})
+    for key, (value, lost) in shadowed.items():
+        if lost and f"PROJMAP_{key.upper()}" not in os.environ:
+            settings.set(key, value)

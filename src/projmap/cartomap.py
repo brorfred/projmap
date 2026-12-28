@@ -2,8 +2,7 @@
 
 # pylint: disable=bad-indentation
 # pylint: disable=no-member
-import json
-import os
+import numbers
 
 import cartopy.crs as ccrs
 import cartopy.feature
@@ -11,12 +10,18 @@ import cartopy.io.img_tiles as cimgt
 import matplotlib.path as mpath
 import matplotlib.pyplot as plt
 import numpy as np
+from dynaconf.utils.boxing import DynaBox
 
 from projmap import config
 from projmap.config import settings
 from projmap.patch import _fixed_rings_to_multi_polygon
 
 ccrs.Projection._rings_to_multi_polygon = _fixed_rings_to_multi_polygon
+
+
+def _spacing(coord):
+    """Return the median distance between neighbours in a 1-D coordinate."""
+    return float(np.median(np.abs(np.diff(coord)))) if len(coord) > 1 else 0.0
 
 
 class Projmap(object):
@@ -62,29 +67,40 @@ class Projmap(object):
                 self.latarr = proj_kw.get(key)
         for key in ["lat1", "lat2", "lat0", "lon1", "lon2", "lon0", "projection"]:
             setattr(self, key, proj_kw.get(key, settings[key]))
-        if self.lon0 is None:
-            self.lon0 = self.lon1 + (self.lon2 - self.lon1) / 2
-        self.style = settings.style
+        # Copy everything needed later: ``settings`` always describes the most
+        # recently created Map, which is not necessarily this one.
+        self.fontsize = settings.get("fontsize", None)
+        self.locations = list(settings.get("locations", []))
         for key, val in self.proj_kw.items():
             setattr(self, key, val)
+        if self.lon0 is None:
+            self.lon0 = self.lon1 + (self.lon2 - self.lon1) / 2
+        # A partial style, from the region or the caller, extends the defaults.
+        self.style = DynaBox(
+            {
+                **settings.from_env("default").get("style", {}),
+                **settings.get("style", {}),
+                **proj_kw.get("style", {}),
+            }
+        )
         if (len(plt.gcf().get_axes()) > 0) and clf:
             plt.clf()
 
     def set_style(self, **kwargs):
         """Override the default map style.
 
-        Updates ``self.style`` with the given land fill and edge colors.
+        Only this map is affected; styles not mentioned are kept.
 
         Parameters
         ----------
-        landfill : str, optional
-            Face color of land masses. Defaults to "0.7".
-        landedge : str, optional
-            Edge color of land mass outlines. Defaults to "0.5".
+        **kwargs : dict
+            Any key of the ``[region.style]`` settings table, e.g.
+            ``landface``, ``landedge``, ``oceancolor`` or ``landresolution``.
+            ``landfill`` is accepted as an alias of ``landface``.
         """
-        self.style = settings["style"]
-        for kw in kwargs:
-            self.style[kw] = kwargs[kw]
+        if "landfill" in kwargs:
+            kwargs.setdefault("landface", kwargs.pop("landfill"))
+        self.style.update(kwargs)
 
     @property
     def proj(self):
@@ -108,7 +124,7 @@ class Projmap(object):
         elif self.projection == "eckert4":
             return ccrs.EckertIV(central_longitude=self.lon0)
         elif self.projection == "merc":
-            return ccrs.Mercator()
+            return ccrs.Mercator(central_longitude=self.lon0)
         elif self.projection == "north_stereo":
             self.llproj = ccrs.PlateCarree()
             return ccrs.NorthPolarStereo()
@@ -116,8 +132,7 @@ class Projmap(object):
             self.llproj = ccrs.PlateCarree()
             return ccrs.SouthPolarStereo()
         else:
-            central_longitude = settings.get("lon0", 0)
-            return ccrs.Robinson(central_longitude=central_longitude)
+            return ccrs.Robinson(central_longitude=self.lon0)
 
     def _add_projection_to_dict(self, axes_kw=None):
         """Inject the current projection into an axes keyword dictionary.
@@ -133,8 +148,7 @@ class Projmap(object):
         axes_kw : dict
             Updated keyword arguments with ``projection`` set.
         """
-        if axes_kw is None:
-            axes_kw = {}
+        axes_kw = dict(axes_kw or {})
         axes_kw["projection"] = axes_kw.get("projection", self.proj)
         return axes_kw
 
@@ -205,7 +219,7 @@ class Projmap(object):
         ----------
         scale : str, optional
             Resolution of coastline. For NaturalEarth one of ``'10m'``,
-            ``'50m'``, or ``'110m'``. For GSHHG one of ``'crude'``,
+            ``'50m'``, or ``'110m'``. For GSHHG one of ``'auto'``, ``'crude'``,
             ``'low'``, ``'intermediate'``, ``'high'``, ``'full'``, or
             single-letter equivalents.
         facecolor : str, optional
@@ -223,12 +237,13 @@ class Projmap(object):
             "landzorder",
         ]
         landkeys = ["facecolor", "edgecolor", "linewidth", "scale", "zorder"]
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         for lkey, skey in zip(landkeys, stylekeys):
             kwargs[lkey] = kwargs.get(lkey, self.style.get(skey, None))
-            ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
 
-        if self.style["landresolution"] in [
+        if kwargs["scale"] in [
             "c",
+            "coarse",
             "crude",
             "l",
             "low",
@@ -240,13 +255,10 @@ class Projmap(object):
             "full",
             "auto",
         ]:
-            land = cartopy.feature.GSHHSFeature(
-                scale=self.style["landresolution"],
-                levels=[1],
-                linewidth=self.style["landwidth"],
-                facecolor=self.style["landface"],
-                edgecolor=self.style["landedge"],
-            )
+            if kwargs["scale"] == "crude":  # GSHHG's name, Cartopy's is "coarse"
+                kwargs["scale"] = "coarse"
+            kwargs = {key: val for key, val in kwargs.items() if val is not None}
+            land = cartopy.feature.GSHHSFeature(**{"levels": [1], **kwargs})
 
         else:
             land = cartopy.feature.NaturalEarthFeature("physical", "land", **kwargs)
@@ -255,8 +267,8 @@ class Projmap(object):
     def add_locations(self, **kwargs):
         """Add location markers and labels to the map.
 
-        Locations are read from ``settings.locations``. Each entry must have
-        ``lon``, ``lat``, ``color``, and ``name`` attributes, and optionally
+        Locations are read from ``self.locations``. Each entry must have
+        ``lon``, ``lat``, ``color``, and ``name`` keys, and optionally
         ``ha`` (horizontal alignment) and ``va`` (vertical alignment).
 
         Parameters
@@ -266,17 +278,21 @@ class Projmap(object):
         **kwargs : dict
             Additional keyword arguments (only ``zorder`` is used).
         """
-        for loc in settings.get("locations", []):
-            self.scatter(
-                loc.lon,
-                loc.lat,
-                c=loc.color,
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
+        for loc in self.locations:
+            # Not self.scatter(): that would make the markers, instead of the
+            # user's data, the source of the next colorbar.
+            ax.scatter(
+                loc["lon"],
+                loc["lat"],
+                c=loc["color"],
                 zorder=kwargs.get("zorder", 10),
+                transform=ccrs.PlateCarree(),
             )
             self.text(
-                loc.lon,
-                loc.lat,
-                loc.name,
+                loc["lon"],
+                loc["lat"],
+                loc["name"],
                 zorder=kwargs.get("zorder", 10),
                 horizontalalignment=loc.get("ha", "right"),
                 verticalalignment=loc.get("va", "bottom"),
@@ -368,7 +384,8 @@ class Projmap(object):
         gridspec_kw : dict, optional
             Keyword arguments for the GridSpec. Defaults to {}.
         fig_kw : dict, optional
-            Keyword arguments for the figure. Defaults to {}.
+            Keyword arguments for the figure. Extends and overrides the
+            ``fig_kw`` given to the constructor.
         **proj_kw : dict
             Additional projection keywords.
 
@@ -382,11 +399,11 @@ class Projmap(object):
         """
         if gridspec_kw is None:
             gridspec_kw = {}
-        if fig_kw is None:
-            fig_kw = {}
+        fig_kw = {**self.fig_kw, **(fig_kw or {})}
         figsize = fig_kw.pop("figsize", None)
-        plt.clf()
-        fig_kw["num"] = fig_kw.get("num", plt.gcf().number)
+        if fig_kw.get("num") is None:
+            fig_kw["num"] = plt.gcf().number
+        fig_kw.setdefault("clear", True)
         subplot_kw = self._add_projection_to_dict(subplot_kw)
         self.fig, self.axes = plt.subplots(
             nrows=nrows,
@@ -402,6 +419,7 @@ class Projmap(object):
             self.fig.set_size_inches(figsize)
         for ax in self.fig.axes:
             ax.set_extent([self.lon1, self.lon2, self.lat1, self.lat2], self.llproj)
+        self.ax = self.fig.axes[0]
         return self.fig, self.axes
 
     def _get_or_create_axis(self, **kwargs):
@@ -412,7 +430,9 @@ class Projmap(object):
         ax : int or matplotlib.axes.Axes, optional
             If an integer, returns ``self.axes.flat[ax]`` (requires a prior
             call to ``subplots``). If an Axes object, sets it as the current
-            axis. If None, returns the existing axis or creates a new map.
+            axis. If None, returns the axis used last (the first panel right
+            after ``subplots``), or creates a new map if there is none or its
+            figure has been closed or cleared.
         **kwargs : dict
             Additional keyword arguments (only ``ax`` is used).
 
@@ -421,18 +441,29 @@ class Projmap(object):
         ax : matplotlib.axes.Axes
             The current map axes.
         """
-        if type(kwargs.get("ax")) == int:
+        ax = kwargs.get("ax")
+        if isinstance(ax, numbers.Integral):
             if not hasattr(self, "axes"):
                 raise RuntimeError("Call subplots before referencing axis by number")
             if hasattr(self.axes, "flat"):
-                setattr(self, "ax", self.axes.flat[kwargs["ax"]])
+                setattr(self, "ax", self.axes.flat[ax])
             else:
                 setattr(self, "ax", self.axes)
-        elif not getattr(self, "ax", None) in plt.gcf().get_axes():
+        elif ax is not None:
+            self.ax = ax
+            self.fig = ax.get_figure(root=True)
+        elif not self._map_is_open():
             self.new_map()
-        elif kwargs.get("ax", None) is not None:
-            setattr(self, "ax", kwargs.pop("ax"))
-        return getattr(self, "ax")
+        return self.ax
+
+    def _map_is_open(self):
+        """Return True if ``self.ax`` is still part of an open figure."""
+        ax = getattr(self, "ax", None)
+        if ax is None or ax not in self.fig.axes:
+            return False
+        # Figures created without pyplot have no number and are never closed.
+        number = getattr(self.fig, "number", None)
+        return number is None or plt.fignum_exists(number)
 
     def pcolor(self, *arg, **kwargs):
         """Create a pseudocolor plot in the current projection.
@@ -452,7 +483,7 @@ class Projmap(object):
         transform : cartopy.crs.CRS, optional
             Coordinate reference system. Defaults to ``ccrs.PlateCarree()``.
         colorbar : bool or str, optional
-            If not None, add a colorbar below the plot.
+            If true, add a colorbar below the plot.
         **kwargs : dict
             Additional keyword arguments passed to ``ax.pcolormesh``.
         """
@@ -463,13 +494,13 @@ class Projmap(object):
         colorbar = kwargs.pop("colorbar", None)
         kwargs.pop("fieldname", None)
         self._im = ax.pcolormesh(*arg, **kwargs)
-        if colorbar is not None:
+        if colorbar:
             self.colorbar(colorbar)
 
     def hatch(self, *arg, **kwargs):
         """Create a hatched plot in the current projection.
 
-        Masked/False values are hatched; unmasked/True values are left empty.
+        True (1) values are hatched; False (0) and masked values are left empty.
 
         Parameters
         ----------
@@ -477,7 +508,7 @@ class Projmap(object):
             ``hatch([lon, lat,] C, **kwargs)``. ``lon`` and ``lat`` can be
             omitted if they were set when creating the instance.
         C : array_like
-            A masked 2-D array. Unmasked values will be hatched.
+            A 2-D array of booleans, or of zeros and ones. May be masked.
         lon, lat : array_like, optional
             Longitude and latitude positions for the C array.
         marker : str, optional
@@ -504,9 +535,8 @@ class Projmap(object):
         cs = ax.contourf(
             *arg, [-1, 0, 1], hatches=[None, marker], colors="none", **kwargs
         )
-        for collection in cs.collections:
-            collection.set_edgecolor(marker_color)
-            collection.set_linewidth(border_lw)
+        cs.set_edgecolor(marker_color)
+        cs.set_linewidth(border_lw)
 
     def contourf(self, *arg, **kwargs):
         """Create a filled contour plot on the map.
@@ -519,7 +549,7 @@ class Projmap(object):
         transform : cartopy.crs.CRS, optional
             Coordinate reference system. Defaults to ``ccrs.PlateCarree()``.
         colorbar : bool or str, optional
-            If not None, add a colorbar below the plot.
+            If true, add a colorbar below the plot.
         **kwargs : dict
             Additional keyword arguments passed to ``ax.contourf``.
         """
@@ -530,7 +560,7 @@ class Projmap(object):
         colorbar = kwargs.pop("colorbar", None)
         kwargs.pop("fieldname", None)
         self._im = ax.contourf(*arg, **kwargs)
-        if colorbar is not None:
+        if colorbar:
             self.colorbar(colorbar)
 
     def contour(self, *arg, **kwargs):
@@ -546,7 +576,7 @@ class Projmap(object):
         transform : cartopy.crs.CRS, optional
             Coordinate reference system. Defaults to ``ccrs.PlateCarree()``.
         colorbar : bool or str, optional
-            If not None, add a colorbar below the plot.
+            If true, add a colorbar below the plot.
         clabel : bool or dict, optional
             If True or a dict, add contour labels. A dict is passed as keyword
             arguments to ``ax.clabel``. Defaults to None.
@@ -563,7 +593,7 @@ class Projmap(object):
         colorbar = kwargs.pop("colorbar", None)
         clabel = kwargs.pop("clabel", None)
         kwargs.pop("fieldname", None)
-        if clabel is not None:
+        if clabel is not None and clabel is not False:
             # Clip to map extent then reproject to native CRS.  A global
             # dataset (e.g. GEBCO) produces NaN/inf for most grid points after
             # transform_points, which breaks contour lines for every level that
@@ -571,14 +601,22 @@ class Projmap(object):
             # portion so contour paths are continuous.
             lon_arr = np.asarray(arg[0])
             lat_arr = np.asarray(arg[1])
-            data_arr = np.asarray(arg[2])
+            data_arr = np.ma.asarray(arg[2])  # keep the mask, if any
             lon_min, lon_max, lat_min, lat_max = ax.get_extent(crs=transform)
-            pad_lon = (lon_max - lon_min) * 0.05
-            pad_lat = (lat_max - lat_min) * 0.05
             if lon_arr.ndim == 1:
-                ilon = np.where(
-                    (lon_arr >= lon_min - pad_lon) & (lon_arr <= lon_max + pad_lon)
-                )[0]
+                in_degrees = isinstance(transform, (ccrs.PlateCarree, ccrs.Geodetic))
+                if in_degrees:
+                    lon_arr, order = self._unwrap_longitudes(lon_arr, ax, transform)
+                    data_arr = data_arr[:, order]
+                # Pad by at least one grid cell so that coarse grids still
+                # reach the edges of the map.
+                pad_lon = max((lon_max - lon_min) * 0.05, _spacing(lon_arr))
+                pad_lat = max((lat_max - lat_min) * 0.05, _spacing(lat_arr))
+                offset = lon_arr - (lon_min - pad_lon)
+                if in_degrees:
+                    offset = offset % 360
+                width = lon_max - lon_min + 2 * pad_lon
+                ilon = np.where((offset >= 0) & (offset <= width))[0]
                 ilat = np.where(
                     (lat_arr >= lat_min - pad_lat) & (lat_arr <= lat_max + pad_lat)
                 )[0]
@@ -590,7 +628,7 @@ class Projmap(object):
             self._im = ax.contour(
                 proj_xyz[..., 0], proj_xyz[..., 1], data_arr, **kwargs
             )
-            clabel_kw = clabel if isinstance(clabel, dict) else {}
+            clabel_kw = dict(clabel) if isinstance(clabel, dict) else {}
             clabel_kw.setdefault("inline", True)
             clabel_kw.setdefault("fmt", " {:.0f} ".format)
             clabel_kw.setdefault("fontsize", 4)
@@ -598,8 +636,42 @@ class Projmap(object):
         else:
             kwargs["transform"] = transform
             self._im = ax.contour(*arg, **kwargs)
-        if colorbar is not None:
+        if colorbar:
             self.colorbar(colorbar)
+
+    @staticmethod
+    def _unwrap_longitudes(lon, ax, transform):
+        """Shift 1-D longitudes to be continuous across the map.
+
+        The map is cut 180 degrees from its central longitude. Longitudes on
+        both sides of that cut, or given as 0..360 on a -180..180 map, would
+        otherwise produce contour lines running straight across the map.
+
+        Parameters
+        ----------
+        lon : numpy.ndarray
+            1-D longitudes in degrees, in any 360 degree range.
+        ax : cartopy.mpl.geoaxes.GeoAxes
+            The map axes.
+        transform : cartopy.crs.CRS
+            Geographic coordinate system of *lon*.
+
+        Returns
+        -------
+        lon : numpy.ndarray
+            Increasing longitudes without duplicates, within 180 degrees of
+            the central longitude.
+        order : numpy.ndarray
+            Column indices that put the data in the same order.
+        """
+        centre = ax.projection.proj4_params.get("lon_0", 0)
+        centre -= transform.proj4_params.get("lon_0", 0)
+        west, east = centre - 180, centre + 180
+        outside = (lon < west) | (lon > east)
+        lon = np.where(outside, (lon - west) % 360 + west, lon)
+        lon, order = np.unique(lon, return_index=True)
+        # Exactly on the cut, a point may be projected to either side.
+        return np.clip(lon, west + 1e-6, east - 1e-6), order
 
     def streamplot(self, uvel=None, vvel=None, lon=None, lat=None, **kwargs):
         """Create a streamline plot of a vector field on the map.
@@ -617,7 +689,7 @@ class Projmap(object):
         transform : cartopy.crs.CRS, optional
             Coordinate reference system. Defaults to ``ccrs.PlateCarree()``.
         colorbar : bool or str, optional
-            If not None, add a colorbar below the plot.
+            If true, add a colorbar below the plot.
         **kwargs : dict
             Additional keyword arguments passed to ``ax.streamplot``.
         """
@@ -627,8 +699,9 @@ class Projmap(object):
         kwargs["transform"] = kwargs.get("transform", ccrs.PlateCarree())
         colorbar = kwargs.pop("colorbar", None)
         kwargs.pop("fieldname", None)
-        self._im = ax.streamplot(lon, lat, uvel, vvel, **kwargs)
-        if colorbar is not None:
+        # The lines, unlike the StreamplotSet, can be used for a colorbar.
+        self._im = ax.streamplot(lon, lat, uvel, vvel, **kwargs).lines
+        if colorbar:
             self.colorbar(colorbar)
 
     def colorbar(self, *args, **kwargs):
@@ -643,25 +716,28 @@ class Projmap(object):
         ax : int or matplotlib.axes.Axes, optional
             Subplot index or axis object.
         **kwargs : dict
-            Additional keyword arguments forwarded to the resize event callback.
+            Currently unused.
         """
         ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
-        self.cax = self.fig.add_axes([0, 0, 0.1, 0.1])
-        self._cb = plt.colorbar(
+        cax = self.cax = self.fig.add_axes([0, 0, 0.1, 0.1])
+        self._cb = self.fig.colorbar(
             self._im,
-            cax=self.cax,
+            cax=cax,
             orientation="horizontal",
             ticklocation="auto",
             fraction=40,
         )
-        posn = ax.get_position()
-        self.cax.set_position([posn.x0, posn.y0 - 0.045, posn.width, 0.035])
+
+        def place_colorbar():
+            ax.apply_aspect()  # the map's true position, also before drawing
+            posn = ax.get_position()
+            cax.set_position([posn.x0, posn.y0 - 0.045, posn.width, 0.035])
 
         def resize_colorbar(event):
-            plt.draw()
-            ax = self._get_or_create_axis(**kwargs)
-            posn = ax.get_position()
-            self.cax.set_position([posn.x0, posn.y0 - 0.045, posn.width, 0.035])
+            place_colorbar()
+            event.canvas.draw_idle()
+
+        place_colorbar()
 
         self.fig.canvas.mpl_connect("resize_event", resize_colorbar)
 
@@ -680,7 +756,7 @@ class Projmap(object):
         transform : cartopy.crs.CRS, optional
             Coordinate reference system. Defaults to ``ccrs.PlateCarree()``.
         colorbar : bool or str, optional
-            If not None, add a colorbar below the plot.
+            If true, add a colorbar below the plot.
         **kwargs : dict
             Additional keyword arguments passed to ``ax.scatter``.
         """
@@ -693,20 +769,8 @@ class Projmap(object):
         colorbar = kwargs.pop("colorbar", None)
         kwargs.pop("fieldname", None)
         self._im = ax.scatter(lonvec, latvec, **kwargs)
-        if colorbar is not None:
+        if colorbar:
             self.colorbar(colorbar)
-        """if colorbar is not None:
-            self.cax = self.fig.add_axes([0, 0, 0.1, 0.1])
-            plt.colorbar(
-                cb,
-                cax=self.cax,
-                orientation="horizontal",
-                ticklocation="auto",
-                fraction=40,
-            )
-            posn = ax.get_position()
-            self.cax.set_position([posn.x0, posn.y0 - 0.045, posn.width, 0.04])
-        """
 
     def text(self, *args, **kwargs):
         """Add a text annotation to the map.
@@ -723,15 +787,18 @@ class Projmap(object):
         """
         ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         kwargs["transform"] = kwargs.get("transform", ccrs.Geodetic())
-        fontsize = kwargs.pop("fontsize", settings.get("fontsize", None))
+        fontsize = kwargs.pop("fontsize", self.fontsize)
 
         if len(args) == 1:
             lat = self.lat1 + (self.lat2 - self.lat1) * 0.9
             lon = self.lon1 + (self.lon2 - self.lon1) * 0.99
             text = args[0]
-            kwargs["ha"] = kwargs.get("horizontalalignment", "right")
+            if "horizontalalignment" not in kwargs:
+                kwargs.setdefault("ha", "right")
         elif len(args) == 3:
             lon, lat, text = args
+        else:
+            raise TypeError(f"text() takes 1 or 3 positional arguments, got {len(args)}")
         ax.text(lon, lat, text, fontsize=fontsize, **kwargs)
 
     def rectangle(self, lon1, lat1, lon2, lat2, step=100, shade=None, **kwargs):
@@ -754,14 +821,17 @@ class Projmap(object):
             50% opacity.
         transform : cartopy.crs.CRS, optional
             Coordinate reference system. Defaults to ``ccrs.Geodetic()``.
-        c : str, optional
+        c, color, edgecolor : str, optional
             Line color. Defaults to ``"0.5"``.
         **kwargs : dict
             Additional keyword arguments passed to ``ax.plot``.
         """
         ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         kwargs["transform"] = kwargs.get("transform", ccrs.Geodetic())
-        kwargs["c"] = kwargs.get("c", "0.5")
+        color = "0.5"
+        for key in ["c", "color", "edgecolor"]:
+            color = kwargs.pop(key, color)
+        kwargs["color"] = color
         latlist = []
         lonlist = []
 
@@ -779,7 +849,7 @@ class Projmap(object):
             p = plt.Polygon(
                 lonlats,
                 facecolor=shade,
-                edgecolor=kwargs["c"],
+                edgecolor=color,
                 alpha=0.5,
                 linewidth=1,
                 transform=kwargs["transform"],
@@ -817,12 +887,13 @@ class Projmap(object):
             Latitude coordinates of the line.
         transform : cartopy.crs.CRS, optional
             Coordinate reference system. Defaults to ``ccrs.Geodetic()``.
-        c : str, optional
+        c, color : str, optional
             Line color. Defaults to ``"0.5"``.
         **kwargs : dict
             Additional keyword arguments passed to ``ax.plot``.
         """
         ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         kwargs["transform"] = kwargs.get("transform", ccrs.Geodetic())
-        kwargs["c"] = kwargs.get("c", "0.5")
+        if "color" not in kwargs:
+            kwargs.setdefault("c", "0.5")
         ax.plot(lons, lats, **kwargs)

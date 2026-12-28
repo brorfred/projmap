@@ -124,7 +124,7 @@ mp.streamplot(u, v, lon=lon, lat=lat, color="white", density=1.5)
 
 ```python
 mp = projmap.Map("myregion")
-axes = mp.subplots(nrows=1, ncols=2)
+fig, axes = mp.subplots(nrows=1, ncols=2)
 
 mp.pcolor(lon, lat, sst, ax=axes[0], cmap="RdYlBu_r")
 mp.contourf(lon, lat, ssh, ax=axes[1], levels=20, cmap="viridis")
@@ -158,7 +158,7 @@ mp.add_tiles(zoom=10, tile_source=cimgt.Stamen("terrain"))
 
 ```python
 mp = projmap.Map("myregion")
-mp.set_style(landfill="0.65", landedge="0.4")
+mp.set_style(landface="0.65", landedge="0.4")
 mp.nice()
 ```
 
@@ -171,6 +171,8 @@ landedge = "0.4"
 oceancolor = "0.15"
 landresolution = "10m"   # Natural Earth resolution: 10m, 50m, 110m
 ```
+
+A region's style only needs the values that differ from `[default.style]`.
 
 ### Named locations
 
@@ -207,7 +209,7 @@ They are drawn automatically by `mp.nice()` / `mp.add_locations()`.
 | `add_tiles(zoom, tile_source)` | Add tile imagery |
 | `add_land(**kw)` | Draw land features |
 | `subplots(nrows, ncols, **kw)` | Create multi-panel figure |
-| `set_style(landfill, landedge)` | Override map style |
+| `set_style(landface, landedge, ...)` | Override map style |
 | `set_extent(**kw)` | Set geographic extent |
 | `set_circle_boundary()` | Circular boundary (polar projections) |
 | `init(path, overwrite)` | Create a skeleton `projmap_settings.toml` in the current directory |
@@ -221,9 +223,10 @@ All plotting methods accept a `colorbar=True` keyword to add a colorbar, and pas
 - [Cartopy](https://scitools.org.uk/cartopy/) >= 0.25
 - [Matplotlib](https://matplotlib.org/) >= 3.10
 - [NumPy](https://numpy.org/) >= 2.4
+- [SciPy](https://scipy.org/) >= 1.17 (used by Cartopy for `streamplot`)
 - [Dynaconf](https://www.dynaconf.com/) >= 3.2
 - [matplotlib-scalebar](https://github.com/ppinard/matplotlib-scalebar) >= 0.9
 
 ## License
 
-See [LICENSE](LICENSE) for details.
+MIT, see [LICENSE](LICENSE).
