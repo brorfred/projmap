@@ -4,16 +4,20 @@ build-backend = "hatchling.build"
 
 [project]
 name = "projmap"
-version = "2.0.1"
+version = "2.0.5"
 description = "Simplify the generation of maps using Cartopy"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
-    "cartopy>=0.25.0",
-    "dynaconf>=3.2.12",
-    "matplotlib-scalebar>=0.9.0",
-    "matplotlib>=3.10.8",
-    "numpy>=2.4.3",
+    # The oldest versions that pass the tests, not the newest available.
+    "cartopy>=0.23.0",
+    "dynaconf>=3.2.4",
+    "matplotlib>=3.8.0",
+    "numpy>=1.26.0",
+    "scipy>=1.11.0",
+    "shapely>=2.0.0",
 ]
 
 [dependency-groups]
@@ -24,3 +28,36 @@ dev = [
     "xarray>=2026.2.0",
     "netcdf4>=1.7.4",
 ]
+
+[tool.hatch.build]
+exclude = ["* copy.py"]
+
+# List what goes into the source package, so that local data and scripts in the
+# project directory are never published by accident.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/projmap",
+    "tests",
+    "CHANGELOG.md",
+    "LICENSE",
+    "projmap_settings.toml",
+]
+
+# The Basemap version (1.x) is kept in the repository only.
+[tool.hatch.build.targets.wheel]
+packages = ["src/projmap"]
+exclude = [
+    "* copy.py",
+    "src/projmap/basemap.py",
+    "src/projmap/map_region.py",
+    "src/projmap/map_regions.cfg",
+    "src/projmap/data",
+]
+
+[tool.commitizen]
+name = "cz_conventional_commits"
+tag_format = "$version"
+version_scheme = "pep440"
+version_provider = "uv"
+update_changelog_on_bump = true
+major_version_zero = true

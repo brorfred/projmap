@@ -172,7 +172,7 @@ lon0 = -0
     rivercolor = "dodgerblue"
     statecolor = "olivedrab"
     oceancolor ="0.8"
-    #landzorder = 0
+    landzorder = 0  # below data and locations; [default.style] has 10
 
 [satl]
 description = "South Atlantic region."
@@ -187,6 +187,7 @@ merid = [0,]
 paral = [5,]
 #coast_resolution = "50m"
 [satl.style]
+    dynaconf_merge = {enabled=true}
     landresolution = "50m"
 rivers = true
 
@@ -221,11 +222,12 @@ landresolution = "full"
     rivercolor = "dodgerblue"
     statecolor = "olivedrab"
     oceancolor ="0.9"
-    #landzorder = 0
+    landzorder = 0  # below data and locations; [default.style] has 10
 
 [auze]
 description = "Southern Ocean near Australia"
 projection = "merc"
+lon0 = 160
 lon1 = 119
 lon2 = 200
 lat1 = -68

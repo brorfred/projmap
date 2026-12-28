@@ -25,11 +25,11 @@ settings : Dynaconf
 
 import os
 import pathlib
+import tomllib
 
 from dynaconf import Dynaconf
 
 USER_DIR = pathlib.Path("~/.config/projmap").expanduser()
-USER_DIR.mkdir(parents=True, exist_ok=True)
 GLOB_DIR = pathlib.Path("/etc/projmap/")
 CURR_DIR = pathlib.Path("./").absolute()
 settings_files = [
@@ -52,16 +52,37 @@ if not any(p.exists() for p in settings_files if p.suffix == ".toml" and not p.n
         stacklevel=2,
     )
 
+# Absolute paths, in increasing priority.  A bare "projmap_settings.toml"
+# would make Dynaconf search the invoked script's directory and its parents
+# before the cwd, and use the first file it finds there instead.
 settings = Dynaconf(
     merge_enabled=False,
     envvar_prefix="PROJMAP",
     # DEBUG_LEVEL_FOR_DYNACONF="DEBUG",
-    settings_files="projmap_settings.toml",
+    settings_files=[str(p) for p in settings_files],
     environments=True,
     env="default",
     default_env="default",
     # load_dotenv=True,
 )
+
+
+def available_regions():
+    """Return the region names defined in the loaded settings files.
+
+    Returns
+    -------
+    set of str
+        Lower-case top-level table names (Dynaconf environments) of every
+        existing ``.toml`` file in ``settings_files``.
+    """
+    regions = set()
+    for path in settings_files:
+        if path.suffix != ".toml" or not path.exists():
+            continue
+        with open(path, "rb") as f:
+            regions.update(key.lower() for key in tomllib.load(f))
+    return regions
 
 
 def change_env(new_env):
@@ -70,9 +91,55 @@ def change_env(new_env):
     Parameters
     ----------
     new_env : str
-        The environment name to switch to (e.g., 'development', 'production').
+        The region (environment) name to switch to, e.g. ``"gog"``.
+
+    Raises
+    ------
+    ValueError
+        If no loaded settings file defines *new_env*.  Dynaconf would
+        otherwise silently fall back to ``[default]``.
     """
+    regions = available_regions()
+    if new_env.lower() != "default" and new_env.lower() not in regions:
+        files = [str(p) for p in settings_files if p.suffix == ".toml" and p.exists()]
+        raise ValueError(
+            f"Region {new_env!r} is not defined in any projmap settings file "
+            f"({', '.join(files) or 'none found'}).  "
+            f"Available regions: {', '.join(sorted(regions - {'default'}))}"
+        )
     settings.setenv(new_env)
     settings.reload()
+    _restore_region_settings(new_env)
 
 
+def _restore_region_settings(region):
+    """Let the region's own settings win over ``[default]`` in any file.
+
+    Dynaconf loads ``[default]`` and the region file by file, so that
+    ``[default]`` in a project file would replace the values of a region
+    defined in the user's file.
+
+    Parameters
+    ----------
+    region : str
+        Name of the active region, in any case.
+    """
+    if region.lower() == "default":
+        return
+    shadowed = {}
+    for path in settings_files:
+        if path.suffix != ".toml" or not path.exists():
+            continue
+        with open(path, "rb") as f:
+            tables = {key.lower(): val for key, val in tomllib.load(f).items()}
+        own = tables.get(region.lower(), {})
+        defaults = {key.lower() for key in tables.get("default", {})}
+        # (value, True if a [default] loaded later has replaced it)
+        shadowed = {
+            key: (value, lost or key.lower() in defaults)
+            for key, (value, lost) in shadowed.items()
+        }
+        shadowed.update({key: (value, False) for key, value in own.items()})
+    for key, (value, lost) in shadowed.items():
+        if lost and f"PROJMAP_{key.upper()}" not in os.environ:
+            settings.set(key, value)
