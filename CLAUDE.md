@@ -44,6 +44,7 @@ src/projmap/
   config.py         # Dynaconf loader, available_regions(), change_env(),
                     # check_settings(), KNOWN_KEYS
   settings_template.toml   # built-in settings, copied by projmap.init()
+  eez.py            # downloads and reads EEZs from Marine Regions
   patch.py          # replaces cartopy's Projection._rings_to_multi_polygon
   basemap.py, map_region.py, map_regions.cfg, data/   # old Basemap version:
                     # not imported, not in the wheel; don't extend
@@ -144,6 +145,9 @@ and then follow `seagrid.config`:
   `plt.gcf()` or `plt.gca()` to find a map's figure.
 - `self._im` is the source of the next colorbar. Only data plotting methods
   set it, never decorations such as `add_locations()`.
+- EEZ data are downloaded once to `eez.cache_dir()`. Never ship them with the
+  package: Marine Regions asks not to redistribute them. Keep the citation in
+  `README.md` and `eez.CITATION` the same.
 - After changing projections, `patch.py`, styles or contours, render the
   regions in `projmap_settings.toml` before and after and look at the
   differences. The tests check behaviour, not appearance.

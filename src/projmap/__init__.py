@@ -13,7 +13,7 @@ These *regions* are defined in ``projmap_settings.toml`` files, see
 
 from importlib.metadata import PackageNotFoundError, version
 
-from . import config
+from . import config, eez
 from .cartomap import Projmap
 from .cartomap import Projmap as Map
 from .config import check_settings

@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Exclusive economic zones: `nice(eez=True)` and `add_eez()` draw all boundaries,
+  or the zones of given countries. The data are downloaded from Marine Regions
+  once. The style settings `eezcolor` and `eezwidth` set the look.
 - Gridlines: `nice(grid=True)` and `add_grid()` draw the meridians and parallels
   in a region's `merid` and `paral` settings, or choose positions if there are
   none.
