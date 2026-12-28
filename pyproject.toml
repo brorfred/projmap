@@ -4,16 +4,17 @@ build-backend = "hatchling.build"
 
 [project]
 name = "projmap"
-version = "2.0.5"
+version = "2.1.0"
 description = "Simplify the generation of maps using Cartopy"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
-    # The oldest versions that pass the tests, not the newest available.
+    # The oldest versions that pass the tests, not the newest available. Dynaconf
+    # before 3.2.13 can run code from a settings file (CVE-2026-33154).
     "cartopy>=0.23.0",
-    "dynaconf>=3.2.4",
+    "dynaconf>=3.2.13",
     "matplotlib>=3.8.0",
     "numpy>=1.26.0",
     "scipy>=1.11.0",
