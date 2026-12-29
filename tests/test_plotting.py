@@ -377,3 +377,210 @@ def test_contourf_leaves_curvilinear_grids_to_cartopy(monkeypatch, grid):
     mp = projmap.Map("nwa")
     mp.contourf(lon + lat / 100, lat, grid[2])
     assert mp._im.get_array() is not None
+
+
+# --- vectors -----------------------------------------------------------------
+
+# Regions where the parallels curve, a map cut at 0 degrees, and both hemispheres
+VECTOR_REGIONS = {
+    "nwa": {},
+    "scand": dict(lon1=5, lon2=43, lat1=53, lat2=70, lat0=44, lon0=10),
+    "npac": dict(
+        projection="robinson", lon1=-260, lon2=-75, lat1=0, lat2=70, lon0=180
+    ),
+    "south": dict(projection="merc", lon1=0, lon2=60, lat1=-70, lat2=-30),
+}
+
+
+def _angle_errors(mp, x, y, dx, dy, u, v):
+    """Return degrees between arrows on the map and the true direction there."""
+    plate, proj = ccrs.PlateCarree(), mp.ax.projection
+    lon, lat, _ = plate.transform_points(proj, x, y).T
+    # Two points about 1 km apart in the direction of the flow
+    dlon, dlat = 5e-3 * u / np.cos(np.radians(lat)), 5e-3 * v
+    ends = [
+        proj.transform_points(plate, lon + s * dlon, lat + s * dlat)[:, :2]
+        for s in (-1, 1)
+    ]
+    true = np.arctan2(*(ends[1] - ends[0]).T[::-1])
+    error = np.exp(1j * (np.arctan2(dy, dx) - true))
+    return abs(np.degrees(np.angle(error)))
+
+
+@pytest.fixture(params=VECTOR_REGIONS.values(), ids=VECTOR_REGIONS.keys())
+def vector_map(request):
+    return projmap.Map("nwa", **request.param)
+
+
+@pytest.mark.parametrize("u, v", [(1, 0), (1, 1), (-1, 2)])
+@pytest.mark.parametrize("lon", GRIDS.values(), ids=GRIDS.keys())
+def test_streamplot_direction(vector_map, lon, u, v):
+    lat = np.arange(-88, 89, 2.0)
+    ones = np.ones((lat.size, lon.size))
+    vector_map.streamplot(u * ones, v * ones, lon, lat)
+    lines = [line for line in vector_map._im.get_segments() if len(line) > 1]
+    start = np.concatenate([line[:-1] for line in lines])
+    end = np.concatenate([line[1:] for line in lines])
+    x, y = ((start + end) / 2).T
+    errors = _angle_errors(vector_map, x, y, *(end - start).T, u, v)
+    # Matplotlib repeats some points; there the line has no direction
+    length = np.hypot(*(end - start).T)
+    errors = errors[length > length.max() * 1e-6]
+    assert np.percentile(errors, 99) < 1
+
+
+@pytest.mark.parametrize("regrid_shape", [None, 12])
+@pytest.mark.parametrize("u, v", [(1, 0), (3, 4)])
+def test_quiver_direction_and_length(vector_map, u, v, regrid_shape):
+    lon, lat = np.arange(0, 360, 5.0), np.arange(-85, 86, 5.0)
+    ones = np.ones((lat.size, lon.size))
+    vector_map.quiver(lon, lat, u * ones, v * ones, regrid_shape=regrid_shape)
+    q = vector_map.ax.collections[-1]
+    assert len(q.U) > 10
+    assert _angle_errors(vector_map, q.X, q.Y, q.U, q.V, u, v).max() < 0.1
+    np.testing.assert_allclose(np.hypot(q.U, q.V), np.hypot(u, v), rtol=1e-6)
+
+
+def test_quiver_leaves_out_missing_and_distant_arrows(mp):
+    lon, lat = np.array([-70, -65, -60, 100.0]), np.array([30, 30, 30, -30.0])
+    u = np.ma.array([1.0, np.nan, 1, 1000], mask=[True, False, False, False])
+    mp.quiver(lon, lat, u, np.ones(4))
+    assert len(mp.ax.collections[-1].U) == 1
+
+
+def test_quiver_at_the_pole_does_not_fail():
+    mp = projmap.Map("arctic")
+    mp.quiver([0, 0], [90, 80], [1, 1], [1, 1])
+    assert len(mp.ax.collections[-1].U) == 1
+
+
+def test_quiver_stored_coordinates_colors_and_colorbar(grid):
+    lon, lat, data = grid
+    ones = np.ones_like(data)
+    mp = projmap.Map("nwa", lonarr=lon, latarr=lat)
+    mp.pcolor(data)
+    background = mp._im
+    mp.quiver(ones, ones)
+    assert mp._im is background  # plain arrows have nothing for a colorbar
+    mp.quiver(ones, ones, data, colorbar=True)
+    assert mp._cb.mappable is mp._im is not background
+    with pytest.raises(ValueError, match="third array"):
+        mp.quiver(ones, ones, colorbar=True)
+    with pytest.raises(TypeError, match="takes"):
+        projmap.Map("nwa").quiver(ones, ones)
+
+
+@pytest.mark.parametrize(
+    "key, text", [(0.5, "0.5"), ({"U": 2, "label": "2 m/s"}, "2 m/s")]
+)
+def test_quiver_key(mp, key, text):
+    mp.quiver([-70, -60], [30, 30], [1, 1], [0, 1], key=key)
+    keys = [a for a in mp.ax.artists if isinstance(a, matplotlib.quiver.QuiverKey)]
+    assert [k.text.get_text() for k in keys] == [text]
+    # Included in figures saved with bbox_inches="tight"
+    mp.fig.canvas.draw()
+    renderer = mp.fig.canvas.get_renderer()
+    top = mp.ax.get_window_extent().y1
+    assert mp.ax.get_tightbbox(renderer).y1 > top + 5
+
+
+@pytest.mark.parametrize("method", ["quiver", "streamplot"])
+def test_vectors_on_a_curvilinear_grid(mp, method):
+    lon, lat = np.meshgrid(np.arange(-130, -20, 2.0), np.arange(0, 75, 2.0))
+    lon = lon + lat / 10
+    ones = np.ones(lon.shape)
+    if method == "quiver":
+        mp.quiver(lon, lat, ones, ones, regrid_shape=(8, 9))
+        q = mp.ax.collections[-1]
+        assert len(q.U) == 72
+        assert _angle_errors(mp, q.X, q.Y, q.U, q.V, 1, 1).max() < 0.1
+    else:
+        mp.streamplot(ones, ones, lon, lat, color=lon, linewidth=ones)
+        assert np.ma.count(mp._im.get_array()) > 100
+
+
+def test_streamplot_keeps_out_of_masked_areas(mp, grid):
+    lon, lat, data = grid
+    u = np.ma.masked_where(np.meshgrid(lon, lat)[0] > -70, np.ones_like(data))
+    mp.streamplot(u, np.zeros_like(data), lon, lat)
+    ends = np.concatenate(mp._im.get_segments())
+    plate = ccrs.PlateCarree()
+    assert plate.transform_points(mp.ax.projection, *ends.T)[:, 0].max() < -69
+
+
+def test_vectors_that_do_not_match_the_coordinates(mp):
+    with pytest.raises(ValueError, match="do not fit"):
+        mp.quiver([0, 1], [0, 1], [1, 1, 1], [1, 1, 1])
+
+
+@pytest.mark.parametrize("method", ["quiver", "streamplot", "tricontourf", "hist2d"])
+def test_extent_is_kept(mp, grid, method):
+    lon, lat, data = grid
+    lon2, lat2 = np.meshgrid(lon, lat)
+    mp.new_map()
+    before = mp.ax.get_extent()
+    if method == "streamplot":
+        mp.streamplot(data, data, lon, lat)
+    else:
+        getattr(mp, method)(
+            *dict(
+                quiver=(lon, lat, data, data),
+                tricontourf=(lon2, lat2, data),
+                hist2d=(lon2, lat2),
+            )[method]
+        )
+    mp.fig.canvas.draw()
+    assert mp.ax.get_extent() == pytest.approx(before)
+
+
+# --- scattered data ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("shift", [0, 360])
+def test_tricontourf_colors_match_the_data(vector_map, shift):
+    rng = np.random.default_rng(0)
+    lon, lat = rng.uniform(0, 360, 60000), rng.uniform(-89, 89, 60000)
+    data = _field(lon, lat)
+    data[:100] = np.nan
+    lon = lon - shift
+    options = dict(levels=LEVELS, colors=COLORS, antialiased=False)
+    vector_map.tricontourf(lon, lat, data, **options)
+    assert _wrong_colors(vector_map) < 0.03
+
+
+def test_tricontourf_stored_coordinates_and_colorbar():
+    lon, lat = np.array([-80, -60, -70.0]), np.array([20, 20, 40.0])
+    mp = projmap.Map("nwa", lonarr=lon, latarr=lat)
+    mp.tricontourf(lat, levels=[20, 30, 40], colorbar=True)
+    assert mp._cb.mappable is mp._im
+    np.testing.assert_array_equal(mp._im.levels, [20, 30, 40])
+    with pytest.raises(ValueError, match="three points"):
+        mp.tricontourf(np.ma.masked_less(lat, 30))
+
+
+def test_hist2d_counts(mp):
+    lon = np.array([[-75.5, -75.5, np.nan], [284.5, -60.5, 100]])
+    lat = np.array([[30.5, 30.5, 30.5], [30.5, 40.5, 30.5]])
+    edges = np.arange(-95, -49), np.arange(10, 51)
+    mp.hist2d(lon, lat, bins=edges)
+    count = np.ma.asarray(mp._im.get_array()).reshape(40, 45)
+    assert np.ma.count(count) == 2
+    assert (count[20, 19], count[30, 34]) == (3, 1)
+
+    mp.hist2d(lon, lat, bins=edges, weights=np.full(lon.shape, 0.5))
+    count = np.ma.asarray(mp._im.get_array()).reshape(40, 45)
+    assert (count[20, 19], count[30, 34]) == (1.5, 0.5)
+
+    mp.hist2d(lon, lat, bins=edges, density=True, colorbar=True)
+    assert mp._im.get_array().sum() == pytest.approx(1)
+    assert mp._cb.mappable is mp._im
+
+
+def test_hist2d_covers_the_map(vector_map):
+    """Also where the map crosses the dateline or its parallels curve."""
+    lon, lat = np.meshgrid(np.arange(0, 360, 0.5), np.arange(-89.75, 90, 0.5))
+    vector_map.hist2d(lon, lat, bins=(20, 10), cmap="Reds_r", vmin=0, vmax=1e9)
+    vector_map.ax.set_facecolor("blue")
+    vector_map.fig.canvas.draw()
+    image = np.asarray(vector_map.fig.canvas.buffer_rgba()).astype(int)
+    assert ((image[..., 2] - image[..., 0]) > 100).mean() < 0.002

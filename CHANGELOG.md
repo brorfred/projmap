@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `quiver()` draws arrows of a vector field in the true direction, optionally
+  thinned out to a regular grid and with an arrow that shows the scale.
+- `tricontourf()` draws filled contours of scattered data.
+- `hist2d()` shows the number of points in each cell of a grid.
+
+### Fixed
+- `streamplot()` drew lines in the wrong direction away from the equator, unless
+  the flow was straight along a meridian or parallel. Typical errors for a flow
+  to the north-east were 4 degrees in the North West Atlantic and 20 degrees in
+  Scandinavia.
+
 ## [2.1.0] - 2026-12-28
 
 ### Added

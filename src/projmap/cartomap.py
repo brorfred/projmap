@@ -10,7 +10,11 @@ import cartopy.io.img_tiles as cimgt
 import matplotlib.path as mpath
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.colors import to_rgba
+from matplotlib.quiver import QuiverKey
+from numpy.typing import ArrayLike
+from scipy.interpolate import LinearNDInterpolator, RegularGridInterpolator
 
 from projmap import config
 from projmap import eez as eez_data
@@ -54,6 +58,92 @@ def _close_globe(lon, data, west):
 def _spacing(coord):
     """Return the median distance between neighbours in a 1-D coordinate."""
     return float(np.median(np.abs(np.diff(coord)))) if len(coord) > 1 else 0.0
+
+
+class _QuiverKey(QuiverKey):
+    """A scale arrow that is not cropped by ``bbox_inches="tight"``."""
+
+    def get_window_extent(self, renderer=None):
+        """Return the extent of the label; Matplotlib reports nothing."""
+        return self.text.get_window_extent(renderer)
+
+
+def _in_degrees(transform):
+    """Return True if a coordinate system has longitudes and latitudes."""
+    return isinstance(transform, (ccrs.PlateCarree, ccrs.Geodetic))
+
+
+def _filled(data):
+    """Return an array of floats with NaN where *data* is masked."""
+    return np.ma.filled(np.ma.asarray(data).astype(float), np.nan)
+
+
+def _positions(lon, lat, data):
+    """Return coordinates with the same shape as *data*."""
+    lon, lat = _filled(lon), _filled(lat)
+    if np.ndim(data) == 2 and lon.ndim == lat.ndim == 1:
+        lon, lat = np.meshgrid(lon, lat)
+    if not lon.shape == lat.shape == np.shape(data):
+        raise ValueError(
+            f"lon {lon.shape} and lat {lat.shape} do not fit data {np.shape(data)}"
+        )
+    return lon, lat
+
+
+def _rotate_vectors(ax, transform, lon, lat, u, v):
+    """Turn eastward and northward components into map components.
+
+    Cartopy's ``transform_vectors`` takes the components as degrees, not
+    distances, which gives the wrong direction away from the equator.
+
+    Parameters
+    ----------
+    ax : cartopy.mpl.geoaxes.GeoAxes
+        The map axes.
+    transform : cartopy.crs.CRS
+        Coordinate system of *lon* and *lat*, in degrees.
+    lon, lat : numpy.ndarray
+        Positions of the vectors.
+    u, v : array_like
+        Eastward and northward components.
+
+    Returns
+    -------
+    u, v : numpy.ndarray
+        Components along the axes of the map, with the same speed. NaN at the
+        poles and where the vectors are missing.
+    """
+    u, v = _filled(u), _filled(v)
+
+    def project(lon, lat):
+        inside = abs(lat) <= 90
+        points = ax.projection.transform_points(
+            transform, np.where(inside, lon, 0.0), np.where(inside, lat, 0.0)
+        )
+        return np.where(inside[..., None], points[..., :2], np.nan)
+
+    def step(dlon, dlat):
+        # Use both sides, unless one is beyond a pole or across the map's cut
+        ahead = project(lon + dlon, lat + dlat) - here
+        behind = here - project(lon - dlon, lat - dlat)
+        size_ahead = np.linalg.norm(ahead, axis=-1, keepdims=True)
+        size_behind = np.linalg.norm(behind, axis=-1, keepdims=True)
+        only_ahead = ~np.isfinite(size_behind) | (size_behind > 2 * size_ahead)
+        only_behind = ~np.isfinite(size_ahead) | (size_ahead > 2 * size_behind)
+        both = np.where(only_behind, behind, (ahead + behind) / 2)
+        return np.where(only_ahead, ahead, both)
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        here = project(lon, lat)
+        coslat = np.cos(np.radians(lat))
+        coslat = np.where(coslat < 1e-6, np.nan, coslat)
+        # Steps of 1 km: Robinson has jumps of some metres every 5 degrees
+        east = step(0.01, 0) / coslat[..., None]
+        north = step(0, 0.01)
+        moved = u[..., None] * east + v[..., None] * north
+        length = np.hypot(moved[..., 0], moved[..., 1])
+        scale = np.where(length > 0, np.hypot(u, v) / length, 1.0)
+    return moved[..., 0] * scale, moved[..., 1] * scale
 
 
 class Projmap(object):
@@ -724,7 +814,7 @@ class Projmap(object):
         """Call ``ax.contourf``, with a projected grid if it is regular."""
         transform = ccrs.PlateCarree() if transform is None else transform
         axes = _grid_axes(*arg[:3]) if len(arg) in (3, 4) else None
-        in_degrees = isinstance(transform, (ccrs.PlateCarree, ccrs.Geodetic))
+        in_degrees = _in_degrees(transform)
         if axes is None or not in_degrees or "transform_first" in kwargs:
             return ax.contourf(*arg, transform=transform, **kwargs)
         x, y, data = self._project_grid(*axes, arg[2], ax, transform)
@@ -806,7 +896,7 @@ class Projmap(object):
             edge_lat = self._edge_latitudes(ax, transform)
             lat_min = min(lat_min, edge_lat.min(initial=lat_min))
             lat_max = max(lat_max, edge_lat.max(initial=lat_max))
-            in_degrees = isinstance(transform, (ccrs.PlateCarree, ccrs.Geodetic))
+            in_degrees = _in_degrees(transform)
             if in_degrees:
                 lon, order = self._unwrap_longitudes(lon, ax, transform)
                 west = self._map_cut(ax, transform)
@@ -887,9 +977,9 @@ class Projmap(object):
         Parameters
         ----------
         uvel : array_like
-            Zonal (east-west) velocity component.
+            Eastward velocity component.
         vvel : array_like
-            Meridional (north-south) velocity component.
+            Northward velocity component.
         lon : array_like, optional
             Longitude coordinates. Defaults to ``self.lonarr``.
         lat : array_like, optional
@@ -900,17 +990,284 @@ class Projmap(object):
             If true, add a colorbar below the plot.
         **kwargs : dict
             Additional keyword arguments passed to ``ax.streamplot``.
+
+        Notes
+        -----
+        Vectors in a system that is not in degrees are left to Cartopy.
         """
         ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         lon = self.lonarr if lon is None else lon
         lat = self.latarr if lat is None else lat
-        kwargs["transform"] = kwargs.get("transform", ccrs.PlateCarree())
+        transform = kwargs.pop("transform", ccrs.PlateCarree())
         colorbar = kwargs.pop("colorbar", None)
         kwargs.pop("fieldname", None)
+        if _in_degrees(transform):
+            arrays = {
+                key: kwargs[key]
+                for key in ["color", "linewidth"]
+                if np.ndim(kwargs.get(key)) == 2
+            }
+            # Finer than the lines are apart, to follow curved parallels
+            size = max(100, int(30 * np.max(kwargs.get("density", 1))))
+            x, y, u, v, *gridded = self._regrid_vectors(
+                ax, transform, (size, size), lon, lat, uvel, vvel, *arrays.values()
+            )
+            kwargs.update(zip(arrays, gridded, strict=True))
+            # Not the method of GeoAxes, which would regrid once more
+            stream = Axes.streamplot(ax, x, y, u, v, **kwargs)
+        else:
+            stream = ax.streamplot(lon, lat, uvel, vvel, transform=transform, **kwargs)
         # The lines, unlike the StreamplotSet, can be used for a colorbar.
-        self._im = ax.streamplot(lon, lat, uvel, vvel, **kwargs).lines
+        self._im = stream.lines
         if colorbar:
             self.colorbar(colorbar)
+
+    def quiver(
+        self,
+        *arg: ArrayLike,
+        key: float | dict | None = None,
+        regrid_shape: int | tuple[int, int] | None = None,
+        **kwargs,
+    ) -> None:
+        """Draw arrows of a vector field, such as currents or wind.
+
+        Parameters
+        ----------
+        *arg :
+            ``quiver([lon, lat,] U, V[, C], **kwargs)``. ``lon`` and ``lat`` can
+            be omitted if they were set when creating the instance.
+        U, V : array_like
+            Eastward and northward components. Masked values and NaN are left out.
+        C : array_like, optional
+            Values that set the colors of the arrows.
+        lon, lat : array_like, optional
+            Positions of the arrows, or the 1-D axes of a grid if U is 2-D.
+        key : float or dict, optional
+            Add an arrow of this length above the map, to show the scale. Like
+            the colorbar it may lie outside the figure; save the figure with
+            ``bbox_inches="tight"`` to include it. A dict
+            is passed as keyword arguments to ``ax.quiverkey``, e.g.
+            ``dict(U=0.5, label="0.5 m/s")``.
+        regrid_shape : int or tuple of int, optional
+            Interpolate to a regular grid on the map with this many arrows along
+            the shorter side, or ``(nx, ny)``. Use it to thin out dense data.
+        transform : cartopy.crs.CRS, optional
+            Coordinate reference system. Defaults to ``ccrs.PlateCarree()``.
+            Vectors in a system that is not in degrees are left to Cartopy.
+        colorbar : bool or str, optional
+            If true, add a colorbar below the plot. Requires C.
+        **kwargs : dict
+            Additional keyword arguments passed to ``ax.quiver``.
+
+        Raises
+        ------
+        TypeError
+            If the number of positional arguments is wrong.
+        ValueError
+            If a colorbar is requested without C.
+        """
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
+        if len(arg) in (2, 3) and self.lonarr is not None:
+            arg = (self.lonarr, self.latarr) + arg
+        if len(arg) not in (4, 5):
+            raise TypeError("quiver() takes [lon, lat,] U, V[, C]")
+        transform = kwargs.pop("transform", ccrs.PlateCarree())
+        colorbar = kwargs.pop("colorbar", None)
+        kwargs.pop("fieldname", None)
+        if colorbar and len(arg) == 4:
+            raise ValueError("Give quiver() a third array, C, to show in a colorbar")
+        if _in_degrees(transform):
+            if regrid_shape is not None:
+                shape = self._map_shape(ax, regrid_shape)
+                arg = self._regrid_vectors(ax, transform, shape, *arg)
+            else:
+                lon, lat = _positions(*arg[:3])
+                x, y, _ = np.moveaxis(
+                    ax.projection.transform_points(transform, lon, lat), -1, 0
+                )
+                u, v = _rotate_vectors(ax, transform, lon, lat, *arg[2:4])
+                arg = (x, y, u, v, *arg[4:])
+            # Arrows outside the map would affect the length of the others
+            (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
+            arg = [_filled(values).ravel() for values in arg]
+            use = np.all(np.isfinite(arg), axis=0)
+            use &= (arg[0] >= x0) & (arg[0] <= x1) & (arg[1] >= y0) & (arg[1] <= y1)
+            arg = [values[use] for values in arg]
+            transform = ax.projection
+        elif regrid_shape is not None:
+            kwargs["regrid_shape"] = regrid_shape
+        arrows = ax.quiver(*arg, transform=transform, **kwargs)
+        if len(arg) == 5:
+            self._im = arrows
+        if key is not None:
+            key = dict(key) if isinstance(key, dict) else {"U": key}
+            key = {"X": 0.95, "Y": 1.03, "labelpos": "W", **key}
+            key.setdefault("label", f"{key['U']:g}")
+            ax.add_artist(_QuiverKey(arrows, **key)).set_clip_on(False)
+        if colorbar:
+            self.colorbar(colorbar)
+
+    @staticmethod
+    def _map_shape(ax, shape):
+        """Return ``(nx, ny)`` from the number of points along the shorter side."""
+        if np.ndim(shape) > 0:
+            return tuple(shape)
+        width, height = np.ptp(ax.get_xlim()), np.ptp(ax.get_ylim())
+        short = min(width, height)
+        return round(shape * width / short), round(shape * height / short)
+
+    def _regrid_vectors(self, ax, transform, shape, lon, lat, u, v, *fields):
+        """Interpolate vectors to a regular grid in map coordinates.
+
+        Parameters
+        ----------
+        ax : cartopy.mpl.geoaxes.GeoAxes
+            The map axes.
+        transform : cartopy.crs.CRS
+            Coordinate system of *lon* and *lat*, in degrees.
+        shape : tuple of int
+            Number of points in the x and y directions.
+        lon, lat : array_like
+            Positions of the data, or the 1-D axes of a grid.
+        u, v : array_like
+            Eastward and northward components.
+        *fields : array_like
+            Other data on the same grid.
+
+        Returns
+        -------
+        list of numpy.ndarray
+            2-D x and y, followed by the masked u, v and fields. The vectors are
+            relative to the axes of the map.
+        """
+        x, y = np.meshgrid(
+            np.linspace(*ax.get_xlim(), shape[0]), np.linspace(*ax.get_ylim(), shape[1])
+        )
+        points = transform.transform_points(ax.projection, x, y)
+        new_lon, new_lat = points[..., 0], points[..., 1]
+        fields = [_filled(values) for values in (u, v, *fields)]
+        axes = _grid_axes(lon, lat, u)
+        if axes is not None:
+            lon, order = self._unwrap_longitudes(axes[0], ax, transform)
+            west = self._map_cut(ax, transform)
+            columns = [_close_globe(lon, f[:, order], west) for f in fields]
+            lon = columns[0][0]
+            rows = np.argsort(axes[1])
+            values = np.stack([np.ma.getdata(f)[rows] for _, f in columns], axis=-1)
+            # The ends of the grid are a little off the cut, see _unwrap_longitudes
+            new_lon = west + (new_lon - west) % 360
+            for end in (lon[0], lon[-1]):
+                new_lon = np.where(abs(new_lon - end) < 1e-4, end, new_lon)
+            interpolate = RegularGridInterpolator(
+                (axes[1][rows], lon), values, bounds_error=False
+            )
+            result = interpolate(np.stack([new_lat, new_lon], axis=-1))
+        else:
+            lon, lat = _positions(lon, lat, u)
+            points = ax.projection.transform_points(transform, lon, lat)[..., :2]
+            use = np.isfinite(points).all(axis=-1)
+            values = np.stack([f[use] for f in fields], axis=-1)
+            result = LinearNDInterpolator(points[use], values)(x, y)
+        u, v, *fields = np.moveaxis(result, -1, 0)
+        u, v = _rotate_vectors(ax, transform, new_lon, new_lat, u, v)
+        return [x, y, *(np.ma.masked_invalid(f) for f in (u, v, *fields))]
+
+    def tricontourf(self, *arg: ArrayLike, **kwargs) -> None:
+        """Draw filled contours of scattered data, without a grid.
+
+        The data are interpolated between neighbouring points. The whole area
+        between the outermost points is filled, however far apart they are.
+
+        Parameters
+        ----------
+        *arg :
+            ``tricontourf([lon, lat,] C[, levels], **kwargs)``. ``lon`` and
+            ``lat`` can be omitted if they were set when creating the instance;
+            give levels as a keyword then.
+        lon, lat, C : array_like
+            Positions and values, of the same shape. Masked values and NaN are
+            left out.
+        transform : cartopy.crs.CRS, optional
+            Coordinate reference system. Defaults to ``ccrs.PlateCarree()``.
+        colorbar : bool or str, optional
+            If true, add a colorbar below the plot.
+        **kwargs : dict
+            Additional keyword arguments passed to ``ax.tricontourf``.
+
+        Raises
+        ------
+        ValueError
+            If there are fewer than three points with data.
+        """
+        ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
+        if len(arg) < 3 and self.lonarr is not None:
+            arg = (self.lonarr, self.latarr) + arg
+        transform = kwargs.pop("transform", ccrs.PlateCarree())
+        colorbar = kwargs.pop("colorbar", None)
+        kwargs.pop("fieldname", None)
+        lon, lat, data = (_filled(values).ravel() for values in arg[:3])
+        x, y, _ = ax.projection.transform_points(transform, lon, lat).T
+        use = np.isfinite(x) & np.isfinite(y) & np.isfinite(data)
+        if use.sum() < 3:
+            raise ValueError("tricontourf() needs at least three points with data")
+        self._im = ax.tricontourf(x[use], y[use], data[use], *arg[3:], **kwargs)
+        if colorbar:
+            self.colorbar(colorbar)
+
+    def hist2d(
+        self,
+        lon: ArrayLike,
+        lat: ArrayLike,
+        bins: int | tuple = 50,
+        weights: ArrayLike | None = None,
+        **kwargs,
+    ) -> None:
+        """Draw the number of points in each cell of a longitude-latitude grid.
+
+        Empty cells are left out.
+
+        Parameters
+        ----------
+        lon, lat : array_like
+            Positions in degrees, of any shape, e.g. trajectories. NaN is ignored.
+        bins : int or tuple, optional
+            Number of cells across the map, or a pair for longitude and latitude.
+            Each of the pair is a number or an array of cell edges. Defaults to 50.
+        weights : array_like, optional
+            Add up these values, of the same shape as *lon*, instead of counting.
+        density : bool, optional
+            Show the share of points per square degree instead of counts.
+        colorbar : bool or str, optional
+            If true, add a colorbar below the plot.
+        **kwargs : dict
+            Additional keyword arguments passed to ``pcolor``.
+        """
+        ax = kwargs["ax"] = self._get_or_create_axis(ax=kwargs.pop("ax", None))
+        density = kwargs.pop("density", False)
+        # Longitudes relative to the centre are continuous across the map
+        centre = ax.projection.proj4_params.get("lon_0", 0)
+        relative = ccrs.PlateCarree(central_longitude=centre)
+        west, east, south, north = ax.get_extent(crs=relative)
+        edge_lat = self._edge_latitudes(ax, relative)
+        limits = [
+            [centre + west, centre + east],
+            [min([south, *edge_lat]), max([north, *edge_lat])],
+        ]
+        pair = tuple(bins) if isinstance(bins, tuple | list) else (bins, bins)
+        first = limits[0][0] if np.ndim(pair[0]) == 0 else np.min(pair[0])
+        lon, lat = _filled(lon).ravel(), _filled(lat).ravel()
+        use = np.isfinite(lon) & np.isfinite(lat)
+        lon, lat = first + (lon[use] - first) % 360, lat[use]
+        if weights is not None:
+            weights = _filled(weights).ravel()[use]
+        count, lon_edges, lat_edges = np.histogram2d(lon, lat, pair, limits)
+        total = count
+        if weights is not None or density:
+            total, _, _ = np.histogram2d(
+                lon, lat, pair, limits, density=density, weights=weights
+            )
+        total = np.ma.masked_where(count == 0, total)
+        self.pcolor(lon_edges, lat_edges, total.T, **kwargs)
 
     def colorbar(self, *args, **kwargs):
         """Add a horizontal colorbar below the current map axes.

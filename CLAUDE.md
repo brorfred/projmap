@@ -140,6 +140,9 @@ and then follow `seagrid.config`:
   contour **without** `transform=`. Cartopy's `transform=` breaks contours into
   pieces, so that most levels lose their labels, and may silently fill areas
   with the wrong color. Only curvilinear grids are left to Cartopy.
+- `streamplot()` and `quiver()` must turn vectors with `_rotate_vectors()`, never
+  with Cartopy's `transform_vectors()` or `transform=`. Cartopy takes eastward
+  speed as degrees of longitude, so directions are wrong away from the equator.
 - `patch.py` replaces a private Cartopy method. A single leftover polygon is
   kept only if there are no exterior rings; otherwise stray rings from
   `contourf` flood the whole map. Run the tests with each new Cartopy release.

@@ -172,6 +172,13 @@ mp.plot(lons, lats, color="red", linewidth=1)
 
 # Vector field
 mp.streamplot(u, v, lon=lon, lat=lat, color="white", density=1.5)
+
+# Arrows, thinned out to 20 along the shorter side of the map, with a scale
+mp.quiver(lon, lat, u, v, regrid_shape=20, key=dict(U=0.5, label="0.5 m/s"))
+
+# Scattered data: filled contours, or the number of points per grid cell
+mp.tricontourf(station_lon, station_lat, temperature, colorbar=True)
+mp.hist2d(drifter_lon, drifter_lat, bins=100, colorbar=True)
 ```
 
 ### Multiple subplots
@@ -256,6 +263,9 @@ They are drawn automatically by `mp.nice()` / `mp.add_locations()`.
 | `scatter(lons, lats, **kw)` | Scatter plot |
 | `plot(lons, lats, **kw)` | Line plot |
 | `streamplot(u, v, lon, lat, **kw)` | Vector streamlines |
+| `quiver(lon, lat, u, v, c, key, regrid_shape, **kw)` | Vector arrows, with an optional scale arrow |
+| `tricontourf(lons, lats, data, **kw)` | Filled contours of scattered data |
+| `hist2d(lons, lats, bins, weights, **kw)` | Number of points in each grid cell |
 | `hatch(lon, lat, mask, **kw)` | Hatching over masked regions |
 | `text(lon, lat, s, **kw)` | Text annotation |
 | `rectangle(lon1, lat1, lon2, lat2, **kw)` | Projection-correct rectangle |
@@ -282,7 +292,7 @@ Python >= 3.11 and
 - [Cartopy](https://scitools.org.uk/cartopy/) >= 0.23
 - [Matplotlib](https://matplotlib.org/) >= 3.8
 - [NumPy](https://numpy.org/) >= 1.26
-- [SciPy](https://scipy.org/) >= 1.11 (used by Cartopy for `streamplot`)
+- [SciPy](https://scipy.org/) >= 1.11 (interpolates vectors)
 - [Shapely](https://shapely.readthedocs.io/) >= 2.0
 - [Dynaconf](https://www.dynaconf.com/) >= 3.2.13
 
