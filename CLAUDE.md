@@ -139,7 +139,11 @@ and then follow `seagrid.config`:
   `_project_grid()`: unwrap the longitudes, clip to the extent, reproject, then
   contour **without** `transform=`. Cartopy's `transform=` breaks contours into
   pieces, so that most levels lose their labels, and may silently fill areas
-  with the wrong color. Only curvilinear grids are left to Cartopy.
+  with the wrong color.
+- Curvilinear grids go through `_contour_cells()`. It splits cells at the cut of
+  the map, leaves out cells that the projection stretches across the map, and
+  calls the methods of Matplotlib's `Axes`, since those of `GeoAxes` project the
+  shapes once more.
 - `streamplot()` and `quiver()` must turn vectors with `_rotate_vectors()`, never
   with Cartopy's `transform_vectors()` or `transform=`. Cartopy takes eastward
   speed as degrees of longitude, so directions are wrong away from the equator.

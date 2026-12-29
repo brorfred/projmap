@@ -13,6 +13,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.colors import to_rgba
 from matplotlib.quiver import QuiverKey
+from matplotlib.tri import Triangulation
 from numpy.typing import ArrayLike
 from scipy.interpolate import LinearNDInterpolator, RegularGridInterpolator
 
@@ -53,6 +54,92 @@ def _close_globe(lon, data, west):
         lon = np.concatenate([lon, [west + 360 - 1e-6]])
         data = np.ma.concatenate([data, column], axis=1)
     return lon, data
+
+
+def _close_curvilinear(lon, lat, data):
+    """Repeat the first column at the end if a grid goes around the globe.
+
+    Without it there would be a gap between the two. Grids that already repeat
+    columns, and regional grids, are returned unchanged.
+    """
+    if lon.shape[1] < 3:
+        return lon, lat, data
+
+    def distance(a, b):
+        dlon = (lon[:, a] - lon[:, b] + 180) % 360 - 180
+        return np.hypot(dlon * np.cos(np.radians(lat[:, a])), lat[:, a] - lat[:, b])
+
+    with np.errstate(invalid="ignore"):
+        gap, step = distance(-1, 0), np.maximum(distance(1, 0), distance(-1, -2))
+        is_next = (gap > 1e-6) & (gap <= 1.5 * step)
+    if is_next.mean() < 0.9:
+        return lon, lat, data
+    return tuple(
+        np.ma.concatenate([a, a[:, :1]], axis=1) if a is data else np.c_[a, a[:, :1]]
+        for a in (lon, lat, data)
+    )
+
+
+def _cell_limits(values):
+    """Return the lowest and highest corner of each cell of a 2-D array."""
+    corners = [values[:-1, :-1], values[1:, :-1], values[1:, 1:], values[:-1, 1:]]
+    return np.minimum.reduce(corners), np.maximum.reduce(corners)
+
+
+def _cell_range(values):
+    """Return the difference between the corners of each cell."""
+    low, high = _cell_limits(values)
+    return high - low
+
+
+def _cell_corners(cells):
+    """Return two triangles for each selected cell, as flat point indices."""
+    row, column = np.nonzero(cells)
+    width = cells.shape[1] + 1
+    a = row * width + column
+    b, c, d = a + 1, a + width + 1, a + width
+    return np.concatenate([np.stack([a, b, c], -1), np.stack([a, c, d], -1)])
+
+
+def _split_triangles(triangles, west):
+    """Split triangles along the meridian where the map is cut.
+
+    Parameters
+    ----------
+    triangles : numpy.ndarray
+        Longitude, latitude and value of each corner, with shape ``(n, 3, 3)``.
+        Longitudes are between *west* and *west* + 360.
+    west : float
+        Longitude of the cut.
+
+    Returns
+    -------
+    numpy.ndarray
+        Corners of the pieces, with shape ``(3 * m, 3)``. Triangles around a pole
+        are left out.
+    """
+    pieces = []
+    for corners in triangles:
+        # Continuous longitudes, with the cut at 0
+        lon = corners[:, 0] - west
+        lon = np.where(lon > 180, lon - 360, lon)
+        if np.ptp(lon) > 180:
+            continue
+        for sign, edge in [(1, west + 1e-6), (-1, west + 360 - 1e-6)]:
+            polygon = []
+            for k in range(3):
+                here, there = corners[k], corners[(k + 1) % 3]
+                x0, x1 = sign * lon[k], sign * lon[(k + 1) % 3]
+                if x0 >= 0:
+                    side = west if sign > 0 else west + 360
+                    at = np.clip(side + lon[k], west + 1e-6, west + 360 - 1e-6)
+                    polygon.append([at, *here[1:]])
+                if (x0 >= 0) != (x1 >= 0):
+                    part = x0 / (x0 - x1)
+                    polygon.append([edge, *(here + part * (there - here))[1:]])
+            for k in range(1, len(polygon) - 1):
+                pieces += [polygon[0], polygon[k], polygon[k + 1]]
+    return np.array(pieces, dtype=float).reshape(-1, 3)
 
 
 def _spacing(coord):
@@ -796,10 +883,10 @@ class Projmap(object):
 
         Notes
         -----
-        The grid is projected before contouring if it has 1-D longitudes and
-        latitudes, or 2-D ones made from them by ``np.meshgrid``. Other grids
-        are left to Cartopy, which projects the filled shapes instead and may
-        invert or lose some of them. Compare with ``pcolor`` if in doubt.
+        The grid is projected before contouring. It may be curvilinear, with 2-D
+        longitudes and latitudes. Grids in a coordinate system that is not in
+        degrees are left to Cartopy, which projects the filled shapes instead and
+        may invert or lose some of them. Compare with ``pcolor`` if in doubt.
         """
         ax = self._get_or_create_axis(ax=kwargs.pop("ax", None))
         if (len(arg) < 3) and (self.lonarr is not None):
@@ -811,14 +898,107 @@ class Projmap(object):
             self.colorbar(colorbar)
 
     def _fill_contours(self, ax, *arg, transform=None, **kwargs):
-        """Call ``ax.contourf``, with a projected grid if it is regular."""
+        """Call ``ax.contourf``, with a projected grid if it is in degrees."""
         transform = ccrs.PlateCarree() if transform is None else transform
-        axes = _grid_axes(*arg[:3]) if len(arg) in (3, 4) else None
-        in_degrees = _in_degrees(transform)
-        if axes is None or not in_degrees or "transform_first" in kwargs:
+        known = len(arg) in (3, 4) and np.ndim(arg[2]) == 2 and _in_degrees(transform)
+        if not known or "transform_first" in kwargs:
             return ax.contourf(*arg, transform=transform, **kwargs)
+        axes = _grid_axes(*arg[:3])
+        if axes is None:
+            return self._contour_cells(ax, transform, "contourf", *arg, **kwargs)
         x, y, data = self._project_grid(*axes, arg[2], ax, transform)
         return ax.contourf(x, y, data, *arg[3:], **kwargs)
+
+    def _contour_cells(self, ax, transform, method, lon, lat, data, *arg, **kwargs):
+        """Contour a curvilinear grid, cut where the map is cut.
+
+        Parameters
+        ----------
+        ax : cartopy.mpl.geoaxes.GeoAxes
+            The map axes.
+        transform : cartopy.crs.CRS
+            Coordinate system of *lon* and *lat*, in degrees.
+        method : {"contour", "contourf"}
+            What to draw.
+        lon, lat, data : array_like
+            The grid.
+        *arg, **kwargs :
+            Passed on to Matplotlib.
+
+        Returns
+        -------
+        matplotlib.contour.ContourSet
+        """
+        lon, lat = _positions(lon, lat, data)
+        lon, lat, data = _close_curvilinear(lon, lat, np.ma.masked_invalid(data))
+        west = self._map_cut(ax, transform)
+        # Exactly on the cut, a point may be projected to either side
+        lon = np.clip(west + (lon - west) % 360, west + 1e-6, west + 360 - 1e-6)
+        xy = ax.projection.transform_points(transform, lon, lat)[..., :2]
+        xy[~np.isfinite(xy).all(axis=-1)] = np.nan
+        split = _cell_range(lon) > 180
+        if not self._is_cut(ax, transform, west):
+            split[:] = False
+        # Leave out cells beyond the map, and those that are stretched across it
+        # because they are close to the point opposite its centre
+        with np.errstate(invalid="ignore"):
+            size = np.hypot(_cell_range(xy[..., 0]), _cell_range(xy[..., 1]))
+            unwrapped = np.where(split, 0, _cell_range(lon))
+            north = np.cos(np.radians(_cell_limits(abs(lat))[0]))
+            true_size = 111e3 * np.hypot(unwrapped * north, _cell_range(lat))
+            usable = ~split & (size <= 100 * true_size)
+            inside = usable.copy()
+            for k, limits in enumerate([ax.get_xlim(), ax.get_ylim()]):
+                low, high = _cell_limits(xy[..., k])
+                inside &= (low <= max(limits)) & (high >= min(limits))
+        rows, columns = (np.flatnonzero(inside.any(axis=k)) for k in (1, 0))
+        if rows.size:
+            box = np.s_[rows[0] : rows[-1] + 2, columns[0] : columns[-1] + 2]
+            cells = np.s_[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+            if usable[cells].all():
+                draw = getattr(Axes, method)
+                return draw(
+                    ax, xy[box][..., 0], xy[box][..., 1], data[box], *arg, **kwargs
+                )
+        mask = np.ma.getmaskarray(data).ravel()
+        triangles = _cell_corners(inside)
+        triangles = triangles[~mask[triangles].any(axis=1)]
+        crossing = _cell_corners(split)
+        crossing = crossing[~mask[crossing].any(axis=1)]
+        values = np.ma.getdata(data).ravel().astype(float)
+        points = np.stack([lon.ravel(), lat.ravel(), values], axis=-1)
+        pieces = _split_triangles(points[crossing], west)
+        x, y, _ = ax.projection.transform_points(
+            transform, pieces[:, 0], pieces[:, 1]
+        ).T
+        first = len(values)
+        extra = np.arange(first, first + len(pieces)).reshape(-1, 3)
+        corners = np.concatenate([xy.reshape(-1, 2), np.stack([x, y], axis=-1)])
+        values = np.concatenate([values, pieces[:, 2]])
+        triangles = np.concatenate([triangles, extra])
+        # Cells without an area occur e.g. where tripolar grids are folded
+        a, b, c = np.moveaxis(corners[triangles], 1, 0)
+        area = (b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]
+        triangles = triangles[np.isfinite(area) & (area != 0)]
+        if not len(triangles):
+            # Nothing on the map: draw nothing, but keep levels and colors
+            nothing = np.ma.masked_all((2, 2))
+            if not arg and np.ndim(kwargs.get("levels")) == 0:
+                kwargs["levels"] = [0, 1]
+            return getattr(Axes, method)(ax, nothing, *arg, **kwargs)
+        used = np.zeros(len(values), dtype=bool)
+        used[triangles] = True
+        mesh = Triangulation(*corners[used].T, (np.cumsum(used) - 1)[triangles])
+        kwargs.pop("corner_mask", None)
+        return getattr(Axes, f"tri{method}")(ax, mesh, values[used], *arg, **kwargs)
+
+    @staticmethod
+    def _is_cut(ax, transform, west):
+        """Return True if the two sides of the map's cut are apart."""
+        sides = ax.projection.transform_points(
+            transform, np.array([west + 1e-6, west + 360 - 1e-6]), np.full(2, 10.0)
+        )[:, :2]
+        return not np.hypot(*(sides[1] - sides[0])) < 1e4
 
     def contour(self, *arg, **kwargs):
         """Create a contour line plot on the map.
@@ -851,8 +1031,11 @@ class Projmap(object):
         clabel = kwargs.pop("clabel", None)
         kwargs.pop("fieldname", None)
         if clabel is not None and clabel is not False:
-            x, y, data = self._project_grid(*arg, ax, transform)
-            self._im = ax.contour(x, y, data, **kwargs)
+            if np.ndim(arg[0]) == 2 and _in_degrees(transform):
+                self._im = self._contour_cells(ax, transform, "contour", *arg, **kwargs)
+            else:
+                x, y, data = self._project_grid(*arg, ax, transform)
+                self._im = ax.contour(x, y, data, **kwargs)
             clabel_kw = dict(clabel) if isinstance(clabel, dict) else {}
             clabel_kw.setdefault("inline", True)
             clabel_kw.setdefault("fmt", " {:.0f} ".format)
