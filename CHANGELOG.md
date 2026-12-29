@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-28
+
 ### Added
 - `quiver()` draws arrows of a vector field in the true direction, optionally
   thinned out to a regular grid and with an arrow that shows the scale.
