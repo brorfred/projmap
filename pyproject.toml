@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "projmap"
-version = "2.1.0"
+version = "2.2.0"
 description = "Simplify the generation of maps using Cartopy"
 readme = "README.md"
 license = "MIT"
