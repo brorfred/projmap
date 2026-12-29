@@ -9,6 +9,7 @@ from matplotlib.backend_bases import ResizeEvent
 from matplotlib.colors import to_rgba
 
 import projmap
+from projmap.cartomap import _split_triangles
 
 
 @pytest.fixture
@@ -371,12 +372,100 @@ def test_contourf_keeps_the_mask(grid):
     assert all(len(path.vertices) == 0 for path in mp._im.get_paths())
 
 
-def test_contourf_leaves_curvilinear_grids_to_cartopy(monkeypatch, grid):
-    monkeypatch.setattr(projmap.Map, "_project_grid", None)
-    lon, lat = np.meshgrid(*grid[:2])
-    mp = projmap.Map("nwa")
-    mp.contourf(lon + lat / 100, lat, grid[2])
-    assert mp._im.get_array() is not None
+# --- curvilinear grids ---------------------------------------------------------
+
+
+def _rotated_grid(step=1.0, pole=(40, 60)):
+    """Return a global grid whose poles are elsewhere, as in some ocean models."""
+    crs = ccrs.RotatedPole(pole_longitude=pole[0], pole_latitude=pole[1])
+    lon, lat = np.meshgrid(np.arange(0, 360, step), np.arange(-89, 89.1, step))
+    points = ccrs.PlateCarree().transform_points(crs, lon, lat)
+    return points[..., 0], points[..., 1]
+
+
+CURVILINEAR_REGIONS = {
+    "nwa": dict(),
+    "scandinavia": dict(lon1=5, lon2=43, lat1=53, lat2=70, lat0=44, lon0=10),
+    "florida": dict(lon1=-83.5, lon2=-80.5, lat1=24, lat2=26.5, lon0=-68),
+    # The next two have cells on the cut of the map, or opposite its centre
+    "mercator": dict(projection="merc", lon1=-80, lon2=-10, lat1=-30, lat2=30),
+    "antarctic": dict(
+        projection="south_stereo", lon1=-180, lon2=180, lat1=-90, lat2=-50
+    ),
+    "north pacific": dict(
+        projection="robinson", lon1=-260, lon2=-75, lat1=0, lat2=70, lon0=180
+    ),
+}
+
+
+@pytest.mark.parametrize("shift", [0, 360], ids=["-180 to 180", "0 to 360"])
+@pytest.mark.parametrize(
+    "options", CURVILINEAR_REGIONS.values(), ids=CURVILINEAR_REGIONS.keys()
+)
+def test_contourf_on_a_curvilinear_grid(options, shift):
+    lon, lat = _rotated_grid()
+    lon = np.where(lon < 0, lon + shift, lon)
+    mp = projmap.Map("nwa", **options)
+    data = _field(lon, lat)
+    mp.contourf(lon, lat, data, levels=LEVELS, colors=COLORS, antialiased=False)
+    assert _wrong_colors(mp) < 0.03
+
+
+@pytest.mark.parametrize("lon0", [0, 137.3])
+def test_contourf_on_a_curvilinear_grid_has_no_gap_at_the_cut(lon0):
+    lon, lat = _rotated_grid(4)
+    mp = projmap.Map("default", lon0=lon0)
+    mp.contourf(lon, lat, np.ones(lon.shape), levels=[0, 2], colors="red")
+    mp.ax.set_facecolor("blue")
+    mp.fig.canvas.draw()
+    image = np.asarray(mp.fig.canvas.buffer_rgba()).astype(int)
+    blue = (image[..., 2] - image[..., 0]) > 100
+    red = (image[..., 0] - image[..., 2]) > 100
+    # The grid leaves out two small discs around its poles
+    assert blue.sum() < 0.005 * red.sum()
+
+
+def test_split_triangles_keep_area_and_values():
+    west = -180
+    corners = np.array([[[179.0, 0, 1], [-179.0, 0, 3], [-179.0, 2, 3]]])
+    pieces = _split_triangles(corners, west).reshape(-1, 3, 3)
+    assert abs(np.ptp(pieces[..., 0], axis=1)).max() < 1.001
+    a, b, c = np.moveaxis(pieces[..., :2], 1, 0)
+    area = np.cross(np.c_[b - a, np.zeros(len(a))], np.c_[c - a, np.zeros(len(a))])
+    assert abs(area[:, 2]).sum() / 2 == pytest.approx(2, abs=1e-4)
+    on_cut = abs(abs(pieces[..., 0]) - 180) < 1e-5
+    np.testing.assert_allclose(pieces[on_cut][:, 2], 2)
+    around_pole = np.array([[[60.0, 89, 1], [180, 89, 1], [300, 89, 1]]])
+    assert len(_split_triangles(around_pole, 0)) == 0
+
+
+def test_curvilinear_mask_hatch_and_labels(mp):
+    lon, lat = _rotated_grid()
+    data = np.ma.masked_where(lon > -70, lat)
+    mp.contourf(lon, lat, data, levels=[0, 60], colors="red", colorbar=True)
+    assert mp._cb.mappable is mp._im
+    x = np.concatenate([path.vertices for path in mp._im.get_paths()])
+    plate = ccrs.PlateCarree()
+    drawn = plate.transform_points(mp.ax.projection, *x.T)[:, 0]
+    assert drawn.max() < -69
+
+    mp.contour(lon, lat, lat, levels=[20, 30, 40], clabel=True)
+    assert {t.get_text().strip() for t in mp._im.labelTexts} == {"20", "30", "40"}
+    mp.hatch(lon, lat, lat > 30, color="red")
+
+
+@pytest.mark.parametrize("options", [{}, {"levels": [0, 1]}])
+def test_contourf_of_a_curvilinear_grid_outside_the_map(mp, options):
+    lon, lat = np.meshgrid(np.arange(60, 80.0), np.arange(-40, -20.0))
+    mp.contourf(lon + lat / 10, lat, lat, **options)
+    mp.fig.canvas.draw()
+
+
+def test_contourf_leaves_other_coordinate_systems_to_cartopy(monkeypatch, mp):
+    monkeypatch.setattr(projmap.Map, "_contour_cells", None)
+    x, y = np.meshgrid(np.linspace(-3e6, 3e6, 20), np.linspace(-3e6, 3e6, 20))
+    crs = ccrs.LambertConformal(central_longitude=-68, central_latitude=44)
+    mp.contourf(x, y, x, transform=crs)
 
 
 # --- vectors -----------------------------------------------------------------

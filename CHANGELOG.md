@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- `contourf()`, `hatch()` and `contour(clabel=...)` on curvilinear grids, such as
+  output from ocean models and satellite swaths. Most maps had areas in the wrong
+  color or left empty, without a warning; some failed or took very long.
+
 ## [2.2.0] - 2026-12-28
 
 ### Added
